@@ -227,6 +227,10 @@
       "themeRestartHint": "重新啟動以將新的佈景主題套用到 Claude Code"
     },
     "actions": {
+      "showOriginal": "顯示原始終端機輸出",
+      "foldRuns": "摺疊 Ran 執行紀錄",
+      "olderRuns": "在原始終端機查看更早的紀錄",
+      "runError": "錯誤",
       "disconnect": "中斷連線",
       "disconnectTitle": "中斷 Shell 連線",
       "restart": "重新啟動",

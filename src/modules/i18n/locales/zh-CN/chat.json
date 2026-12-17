@@ -237,6 +237,10 @@
       "themeRestartHint": "重启以将新主题应用到 Claude Code"
     },
     "actions": {
+      "showOriginal": "显示原始终端输出",
+      "foldRuns": "折叠 Ran 执行记录",
+      "olderRuns": "在原始终端查看更早的记录",
+      "runError": "错误",
       "disconnect": "断开连接",
       "disconnectTitle": "断开 Shell 连接",
       "restart": "重启",

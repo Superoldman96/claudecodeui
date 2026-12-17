@@ -10,6 +10,7 @@ import { readSelectedProvider } from '@/shared/selectedProvider';
 import { getClaudeSettings } from '@/modules/chat';
 import ShellConnectionOverlay from '@/modules/shell/ShellConnectionOverlay';
 import ShellEmptyState from '@/modules/shell/ShellEmptyState';
+import CodexRunHistory from '@/modules/shell/CodexRunHistory';
 import ShellHeader from '@/modules/shell/ShellHeader';
 import ShellMinimalView from '@/modules/shell/ShellMinimalView';
 import TerminalShortcutsPanel from '@/modules/shell/TerminalShortcutsPanel';
@@ -58,6 +59,12 @@ export default function Shell({
   const promptCheckTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const restartAfterInitRef = useRef(false);
+  // The reader can switch back to xterm's original colors and full scrollback at any time.
+  const [foldRuns, setFoldRuns] = useState(true);
+  // Only offer the switch when there is a compact view to leave or return to.
+  const [hasRunHistory, setHasRunHistory] = useState(false);
+  // The existing bottom button should also jump to the end of the compact history.
+  const historyRef = useRef<HTMLDivElement>(null);
   const onOutputRef = useRef<(() => void) | null>(null);
 
   const {
@@ -268,6 +275,7 @@ export default function Shell({
       key={`${selectedProject.fullPath || selectedProject.path}:${selectedSession?.id ?? ''}`}
       terminalRef={terminalRef}
       isConnected={isConnected}
+      historyRef={historyRef}
     />
   );
 
@@ -319,6 +327,9 @@ export default function Shell({
         restartLabel={t('shell.actions.restart')}
         restartTitle={t('shell.actions.restartTitle')}
         disableRestart={isRestarting || !isInitialized}
+        foldRuns={foldRuns}
+        onToggleRuns={shellProvider === 'codex' && (hasRunHistory || !foldRuns) ? () => setFoldRuns(value => !value) : undefined}
+        toggleRunsLabel={t(foldRuns ? 'shell.actions.showOriginal' : 'shell.actions.foldRuns')}
         showBypassToggle={shellProvider === 'claude'}
         bypassEnabled={bypassPermissions}
         onToggleBypass={handleToggleBypassPermissions}
@@ -329,11 +340,17 @@ export default function Shell({
       />
 
       <div className="relative min-h-0 flex-1 overflow-hidden p-1.5 md:p-2">
-        <div
-          ref={terminalContainerRef}
-          className="h-full w-full focus:outline-none"
-          style={{ outline: 'none' }}
-        />
+        <div className="relative h-full w-full">
+          <div ref={terminalContainerRef} className="h-full w-full focus:outline-none" />
+          {shellProvider === 'codex' && isConnected && foldRuns && !cliPromptOptions && (
+            <CodexRunHistory
+              terminalRef={terminalRef}
+              historyRef={historyRef}
+              onAvailable={setHasRunHistory}
+              onShowOriginal={() => setFoldRuns(false)}
+            />
+          )}
+        </div>
 
         {overlayMode && (
           <ShellConnectionOverlay

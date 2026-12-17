@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { MutableRefObject, MouseEvent } from 'react';
+import type { MutableRefObject, MouseEvent, RefObject } from 'react';
 import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Clipboard, Keyboard, KeyboardOff, Grid2X2, ChevronDown, CornerDownLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Terminal } from '@xterm/xterm';
@@ -59,6 +59,7 @@ const ARROW_ICONS = {
 type TerminalShortcutsPanelProps = {
   terminalRef: MutableRefObject<Terminal | null>;
   isConnected: boolean;
+  historyRef?: RefObject<HTMLDivElement>;
 };
 
 const KEY_BTN = 'inline-flex h-10 min-w-0 select-none items-center justify-center rounded-lg border border-border bg-muted px-0.5 text-xs font-medium text-foreground active:bg-accent aria-pressed:border-primary aria-pressed:text-primary disabled:opacity-40';
@@ -70,7 +71,7 @@ function preventFocusSteal(event: MouseEvent<HTMLButtonElement>) {
 }
 
 /** Used by Shell and the bundled Terminal to control the active xterm without a separate editor. */
-export default function TerminalShortcutsPanel({ terminalRef, isConnected }: TerminalShortcutsPanelProps) {
+export default function TerminalShortcutsPanel({ terminalRef, isConnected, historyRef }: TerminalShortcutsPanelProps) {
   const { t } = useTranslation('settings');
   // Keep the active IME guard available to key taps and async paste.
   const inputRef = useRef<ReturnType<typeof installMobileTerminalInput>>();
@@ -257,7 +258,11 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
         <button
           type="button"
           onMouseDown={preventFocusSteal}
-          onClick={() => terminalRef.current?.scrollToBottom()}
+          onClick={() => {
+            terminalRef.current?.scrollToBottom();
+            const pane = historyRef?.current;
+            if (pane) pane.scrollTop = pane.scrollHeight;
+          }}
           className={ICON_BTN}
           aria-label={t('terminalShortcuts.scrollDown')}
         >

@@ -323,6 +323,10 @@
       "themeRestartHint": "Restart to apply the new theme to Claude Code"
     },
     "actions": {
+      "showOriginal": "Show original terminal output",
+      "foldRuns": "Collapse Ran commands",
+      "olderRuns": "View older history in the original terminal",
+      "runError": "Error",
       "disconnect": "Disconnect",
       "disconnectTitle": "Disconnect from shell",
       "restart": "Restart",

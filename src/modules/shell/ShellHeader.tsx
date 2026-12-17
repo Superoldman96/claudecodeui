@@ -1,4 +1,4 @@
-import { Palette, RotateCcw, Shield, ShieldOff, X } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, Palette, RotateCcw, Shield, ShieldOff, X } from 'lucide-react';
 
 type ShellHeaderProps = {
   isConnected: boolean;
@@ -18,6 +18,9 @@ type ShellHeaderProps = {
   restartLabel: string;
   restartTitle: string;
   disableRestart: boolean;
+  foldRuns: boolean;
+  onToggleRuns?: () => void;
+  toggleRunsLabel: string;
   showBypassToggle: boolean;
   bypassEnabled: boolean;
   onToggleBypass: () => void;
@@ -44,6 +47,9 @@ export default function ShellHeader({
   restartLabel,
   restartTitle,
   disableRestart,
+  foldRuns,
+  onToggleRuns,
+  toggleRunsLabel,
   showBypassToggle,
   bypassEnabled,
   onToggleBypass,
@@ -68,6 +74,20 @@ export default function ShellHeader({
         </div>
 
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {isConnected && onToggleRuns && (
+            <button
+              type="button"
+              aria-pressed={foldRuns}
+              aria-label={toggleRunsLabel}
+              title={toggleRunsLabel}
+              onMouseDown={event => event.preventDefault()}
+              onClick={onToggleRuns}
+              className="inline-flex h-10 items-center gap-1 rounded-md border border-input px-2 text-xs font-medium aria-pressed:bg-muted aria-pressed:text-primary sm:h-8"
+            >
+              {foldRuns ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />}
+              Ran
+            </button>
+          )}
           {showBypassToggle && (
             <button
               type="button"
