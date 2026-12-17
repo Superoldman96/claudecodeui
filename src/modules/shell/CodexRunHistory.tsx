@@ -9,10 +9,10 @@ import { findCodexComposer } from '@/shared/utils';
 const HISTORY_ROWS = 600;
 // Active activities use an animated marker, completed ones use a coloured bullet.
 const MARKER = /^[•·◦●○◉◌◐◓◑◒✗✘✔✓⠁-⣿] +/u;
-const TOOL = /^(?:Ran|Running|Called|Calling|Explored|Exploring|Viewed image|Generated image|Image generation failed|Updated Plan|Applied patch|Failed to apply patch|Spawned agent|Sent input to|Closed agent)\b/;
+const TOOL = /^(?:Ran|Running|Called|Calling|Explored|Exploring|Viewed image|Generated [Ii]mage|Image generation failed|Updated [Pp]lan|Applied patch|Failed to apply patch|Spawned agent|Sent input to|Closed agent)\b/;
 const SEARCH = /^(?:Browsing the web|Search(?:ed|ing) (?:for|files in|page|the web)|Open(?:ed|ing) (?:https?:\/\/|page))/;
-const FILE_ACTIVITY = /^(?:(?:Edited|Added|Deleted|Created|Reading|Read|Listed|Listing) .*(?:\(\+\d+ -\d+\)|[./\\]|\d+ files?\b)|(?:Interacted with|Waited for) `)/;
-const TOOL_LIST = /^(?:(\d+) +)?tool calls?\b(?: *[(:·] *(\d+))?/i;
+const FILE_ACTIVITY = /^(?:(?:Edited|Added|Deleted|Created|Reading|Read|Listed|Listing) (?:.*\(\+\d+ -\d+\)|\S*[./\\]\S+|\d+ files?\b)|(?:Interacted with|Waited for) `)/;
+const TOOL_LIST = /^(?:[▸▾▶▼] +)?(?:(\d+) +)?tool calls?\b(?: *[(:·] *(\d+))?/i;
 const DETAIL = /^(?:  [└├│┃╰…]|    )/;
 const TURN = /^›(?: |$)/;
 
@@ -55,11 +55,14 @@ function groupTools(buffer: IBuffer, start: number, end: number) {
     const list = title.trimStart().match(TOOL_LIST);
     const hasTree = /^  [└├│╰]/.test(lines[i + 1]?.text ?? '');
     const bullet = title !== text ? buffer.getLine(row)?.getCell(0) : undefined;
-    const red = bullet?.isFgPalette() && [1, 9].includes(bullet.getFgColor());
+    // A compact MCP cell with its own title can omit both the verb and result.
+    const color = bullet?.isFgPalette() ? bullet.getFgColor() : undefined;
+    const red = color === 1 || color === 9;
     const failed = /^(?:Failed|Interrupted)\b/.test(title);
-    const activity = title !== text && (TOOL.test(title) || SEARCH.test(title) || FILE_ACTIVITY.test(title) || hasTree ||
-      (failed && (red || / · \d+ms$|[\w-]\.[\w-]+|\(.*\)/.test(title))));
-    if (!activity && !(list && (title !== text || hasTree || list[1] || list[2] || lines[i + 1]?.text.startsWith('  ')))) {
+    const activity = title !== text && (TOOL.test(title) || SEARCH.test(title) || FILE_ACTIVITY.test(title) ||
+      hasTree || color === 2 || color === 10 || (failed && (red || /^(?:Failed|Interrupted) \S+(?: · \d+ms)?$/.test(title))));
+    const toolList = list && (title !== text || list[1] || list[2] || /tool calls?:?$/i.test(title.trim()));
+    if (!activity && !toolList) {
       if (text || plain.at(-1)?.text) plain.push(lines[i]);
       continue;
     }
@@ -69,7 +72,7 @@ function groupTools(buffer: IBuffer, start: number, end: number) {
     // hunks and indented native Tool calls lists, stopping at conversation text.
     while (next < lines.length) {
       const value = lines[next].text;
-      if (DETAIL.test(value) || (list && value.startsWith('  ')) ||
+      if (DETAIL.test(value) || (list && /^  (?:[•◦-] |[A-Z]|\d+\.)/.test(value)) ||
           (!value && DETAIL.test(lines[next + 1]?.text ?? ''))) next++;
       else break;
     }
@@ -127,14 +130,13 @@ function isPartialRedraw(terminal: Terminal) {
   const buffer = terminal.buffer.active;
   if (buffer.type !== 'normal' || buffer.viewportY !== buffer.baseY || terminal.hasSelection()) return false;
   const current = buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true).trim();
-  if (!current) return true;
   let hasEditor = false;
   for (let row = buffer.baseY; row < buffer.length; row++) {
     const text = buffer.getLine(row)?.translateToString(true) ?? '';
     if (/esc to cancel|enter to select|do you want to proceed|would you like to|^\s*[›❯] \d+\./i.test(text)) return false;
-    if (TURN.test(text) && /^─{6,}/.test(buffer.getLine(row - 1)?.translateToString(true) ?? '')) hasEditor = true;
+    if (row > buffer.baseY && TURN.test(text) && /^─{6,}/.test(buffer.getLine(row - 1)?.translateToString(true) ?? '')) hasEditor = true;
   }
-  return hasEditor;
+  return !current || hasEditor;
 }
 
 function sameHistory(previous: History | null, next: History | null) {

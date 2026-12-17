@@ -23,7 +23,10 @@ function setup(rows: string[], wrapped: number[] = []) {
     type: 'normal', viewportY: 0, baseY: 0, cursorY: rows.length + 1, length: lines.length,
     getLine: (index: number) => ({
       translateToString: () => lines[index], isWrapped: wrapped.includes(index),
-      getCell: () => ({ isFgPalette: () => lines[index] === '• Ran another', getFgColor: () => 1 }),
+      getCell: () => ({
+        isFgPalette: () => ['• Ran another', '• custom.lookup'].includes(lines[index]),
+        getFgColor: () => lines[index] === '• Ran another' ? 1 : 2,
+      }),
     }),
   };
   const dispose = vi.fn();
@@ -75,7 +78,7 @@ test('one collapsed summary per turn hides commands, errors and live results, pr
 });
 
 test('ordinary replies and unstructured examples stay in xterm', () => {
-  const { historyRef } = setup(['Ran echo', '  └ example', '• 完成測試', '  Ran hello', '• Proposed Plan']);
+  const { historyRef } = setup(['Ran echo', '  └ example', '• 完成測試', '  Ran hello', '• Proposed Plan', '• Created a new file.', '• Tooling notes']);
   expect(historyRef.current).toBeNull();
 });
 
@@ -154,6 +157,17 @@ test('folds a native tool list, structured custom tools, diffs, plans and failed
     expect(screen.getByText(new RegExp(text.replace('+', '\\+'))).closest('details')).not.toBeNull();
   }
   expect(screen.getByText(/還有第二行/).closest('details')).toBeNull();
+});
+
+test('compact calls without a result or verb and native tool headings stay behind the same summary', () => {
+  const { container } = setup([
+    '• custom.lookup', '• Failed download', '• Interrupted fetch', '▾ Tool calls', '  Read note.txt',
+    '  └ result', '  這是後續說明', '• Created a new file.',
+  ]);
+  expect(container.querySelector('summary')?.textContent).toBe('shell.actions.runError4 calls');
+  expect(container.querySelector('details')?.textContent).toContain('Read note.txt');
+  expect(screen.getByText(/這是後續說明/).closest('details')).toBeNull();
+  expect(screen.getByText(/Created a new file/).closest('details')).toBeNull();
 });
 
 test('a redraw keeps expanded groups and avoids scrolling on composer-only writes', () => {
