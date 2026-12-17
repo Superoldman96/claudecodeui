@@ -335,6 +335,9 @@
     "dismiss": "關閉失敗提示"
   },
   "modelLibrary": {
+    "codexSource": "從已安裝的 Codex CLI 取得模型清單",
+    "bedrockRefresh": "重新整理",
+    "bedrockRefreshFailed": "無法重新整理模型清單。",
     "effortLevels": "推理等級",
     "effortLevelsHint": "選擇此模型支援的推理強度等級。若未選擇任何等級，將無法在輸入框中為此模型選擇等級。",
     "effortSummary": "推理：{{levels}}",

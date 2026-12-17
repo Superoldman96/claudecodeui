@@ -252,11 +252,34 @@ const MANTLE_ANSWERS: BedrockAnswers = {
   ],
 };
 
-test('Codex off Bedrock answers with the built-in catalog', async () => {
-  const models = new CodexProviderModels({ readBedrockTarget: async () => null });
-
+test('Codex retains a usable catalog if discovery fails or returns no visible models', async () => {
+  const models = new CodexProviderModels({
+    readBedrockTarget: async () => null,
+    readCliCatalog: async () => ({ models: [cliModel('internal', 'Hidden', { visibility: 'hide' })] }),
+  });
   assert.equal(await models.getSupportedModels(), CODEX_PREDEFINED_MODELS);
-  assert.equal(await models.refreshSupportedModels(), CODEX_PREDEFINED_MODELS);
+  await assert.rejects(models.refreshSupportedModels(), /refresh/);
+  assert.equal(await models.getSupportedModels(), CODEX_PREDEFINED_MODELS);
+});
+
+test('Codex discovers visible CLI models once and refreshes the list on demand', async () => {
+  const reads: boolean[] = [];
+  const models = new CodexProviderModels({
+    readBedrockTarget: async () => null,
+    readCliCatalog: async (bundled = false) => {
+      reads.push(bundled);
+      const next = cliModel(bundled ? 'local' : 'remote', 'Next', { efforts: ['medium', 'high'] });
+      return { models: [next, next, cliModel('review', 'Review', { visibility: 'hide' })] };
+    },
+  });
+  const [first, second] = await Promise.all([models.getSupportedModels(), models.getSupportedModels()]);
+  assert.equal(first, second);
+  assert.equal(first.DEFAULT, 'local');
+  assert.deepEqual(first.OPTIONS.map(({ value }) => value), ['local']);
+  assert.deepEqual(first.OPTIONS[0].effort?.values, [{ value: 'medium' }, { value: 'high' }]);
+  assert.equal((await models.refreshSupportedModels()).DEFAULT, 'remote');
+  assert.equal((await models.getSupportedModels()).DEFAULT, 'remote');
+  assert.deepEqual(reads, [true, false]);
 });
 
 test('Codex on amazon-bedrock lists the models the CLI knows for it and Mantle reports as available', async () => {
@@ -272,10 +295,10 @@ test('Codex on amazon-bedrock lists the models the CLI knows for it and Mantle r
 
     assert.deepEqual(catalog.OPTIONS, [
       {
-        // The built-in catalog has no GPT-6.2 Sol: the CLI's name and description stand.
+        // Keep the built-in label and the CLI's provider-specific effort levels.
         value: 'openai.gpt-6.2-sol',
         label: 'GPT-6.2 Sol',
-        description: 'GPT-6.2 Sol, as the CLI describes it.',
+        description: 'Fast, go-to model for coding and everyday work.',
         effort: { default: 'medium', values: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }, { value: 'xhigh' }] },
       },
       {

@@ -32,6 +32,33 @@ export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
   // catalog's exact slugs, which codex-models.test.ts checks.
   OPTIONS: [
     {
+      value: 'gpt-6.3-astra',
+      label: 'GPT-6.3 Astra',
+      description: 'Our most capable and intuitive model.',
+      effort: {
+        default: 'low',
+        values: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].map((value) => ({ value })),
+      },
+    },
+    {
+      value: 'gpt-6.2-sol',
+      label: 'GPT-6.2 Sol',
+      description: 'Fast, go-to model for coding and everyday work.',
+      effort: {
+        default: 'low',
+        values: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map((value) => ({ value })),
+      },
+    },
+    {
+      value: 'gpt-6.2-astra',
+      label: 'GPT-6.2 Astra',
+      description: 'Previous generation model for complex coding and professional work.',
+      effort: {
+        default: 'low',
+        values: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'].map((value) => ({ value })),
+      },
+    },
+    {
       value: 'gpt-6-astra',
       label: 'GPT-6 Astra',
       description: 'Our most capable model for complex, demanding work.',
@@ -172,6 +199,7 @@ export const CODEX_PREDEFINED_MODELS: ProviderModelsDefinition = {
 
 const CODEX_CONFIG_PATH = path.join(os.homedir(), '.codex', 'config.toml');
 
+const CODEX_CATALOG_TTL_MS = 5 * 60_000;
 const CODEX_CLI_CATALOG_TIMEOUT_MS = 30_000;
 // The catalog holds each model's base instructions and runs to several hundred kilobytes.
 const CODEX_CLI_CATALOG_MAX_BYTES = 64 * 1024 * 1024;
@@ -182,7 +210,7 @@ const CODEX_CLI_CATALOG_MAX_BYTES = 64 * 1024 * 1024;
  * them from a table it ships: the answer is the same in every Region and for
  * every account, and says nothing about what Bedrock has.
  */
-const readCodexCliCatalog = (): Promise<unknown> => new Promise((resolve, reject) => {
+const readCodexCliCatalog = (bundled = false): Promise<unknown> => new Promise((resolve, reject) => {
   const cli = resolveCodexCli();
   if (!cli) {
     reject(new Error('The Codex CLI is not installed.'));
@@ -191,9 +219,10 @@ const readCodexCliCatalog = (): Promise<unknown> => new Promise((resolve, reject
 
   const child = execFile(
     cli.executablePath,
-    ['debug', 'models'],
+    bundled ? ['debug', 'models', '--bundled'] : ['debug', 'models'],
     {
       cwd: os.homedir(),
+      windowsHide: true,
       env: createCodexProcessEnv(cli),
       timeout: CODEX_CLI_CATALOG_TIMEOUT_MS,
       maxBuffer: CODEX_CLI_CATALOG_MAX_BYTES,
@@ -222,18 +251,21 @@ const readCodexCliCatalog = (): Promise<unknown> => new Promise((resolve, reject
  * model, where it has one. The label of an inference profile names its
  * geography. The effort levels are the CLI's own.
  */
-const buildCodexBedrockModelOptions = (
+const buildCodexModelOptions = (
   cliCatalog: unknown,
   availableIds: Set<string> | null,
 ): ProviderModelOption[] => {
   const models: unknown = readObjectRecord(cliCatalog)?.models;
   const options: ProviderModelOption[] = [];
+  const seen = new Set<string>();
   for (const entry of Array.isArray(models) ? models : []) {
     const model = readObjectRecord(entry);
     const id = readOptionalString(model?.slug);
-    if (!id || model?.visibility !== 'list' || (availableIds && !availableIds.has(id))) {
+    if (!id || seen.has(id) || model?.visibility !== 'list' || (availableIds && !availableIds.has(id))) {
       continue;
     }
+
+    seen.add(id);
 
     // `openai.gpt-6-sol` and `us.openai.gpt-6-sol` are both the built-in `gpt-6-sol`.
     const vendorIndex = id.indexOf('openai.');
@@ -268,7 +300,7 @@ const buildCodexBedrockModelOptions = (
 type CodexProviderModelsDependencies = {
   readBedrockTarget?: () => Promise<BedrockTarget | null>;
   loadBedrockCatalog?: typeof bedrockModelsService.loadCatalog;
-  readCliCatalog?: () => Promise<unknown>;
+  readCliCatalog?: (bundled?: boolean) => Promise<unknown>;
   readConfiguredModel?: () => Promise<string | undefined>;
 };
 
@@ -286,7 +318,10 @@ const readCodexConfiguredModel = async (): Promise<string | undefined> => {
 export class CodexProviderModels implements IProviderModels {
   private readonly readBedrockTarget: () => Promise<BedrockTarget | null>;
   private readonly loadBedrockCatalog: typeof bedrockModelsService.loadCatalog;
-  private readonly readCliCatalog: () => Promise<unknown>;
+  private readonly readCliCatalog: (bundled?: boolean) => Promise<unknown>;
+  private catalogRequest?: Promise<ProviderModelsDefinition>;
+  private catalog?: ProviderModelsDefinition;
+  private catalogExpiresAt = 0;
   private readonly readConfiguredModel: () => Promise<string | undefined>;
 
   constructor(dependencies: CodexProviderModelsDependencies = {}) {
@@ -301,21 +336,39 @@ export class CodexProviderModels implements IProviderModels {
     return this.readCatalog(false);
   }
 
-  /** Lists Amazon Bedrock's models again and returns the catalog built from them. */
+  /** Explicit refresh also allows the CLI to refresh its remote catalog. */
   async refreshSupportedModels(): Promise<ProviderModelsDefinition> {
     return this.readCatalog(true);
   }
 
-  /**
-   * The built-in catalog, or while config.toml selects a Bedrock model
-   * provider the models the CLI lists for that provider and Bedrock reports
-   * as available. The built-in ids are OpenAI's own and Bedrock takes none of
-   * them. They stand in only when the CLI cannot list its models at all.
-   */
+  // Normal reads stay local so resolving a model for a turn never waits for
+  // the network. A manual refresh can ask the signed-in CLI for its latest list.
+  private async readStandardCatalog(refresh: boolean): Promise<ProviderModelsDefinition> {
+    if (!refresh && this.catalog && Date.now() < this.catalogExpiresAt) return this.catalog;
+    if (this.catalogRequest) return this.catalogRequest;
+    this.catalogRequest = this.readCliCatalog(!refresh).then((raw) => {
+      const options = buildCodexModelOptions(raw, null);
+      if (!options.length) throw new Error('Empty Codex catalog');
+      const preferred = CODEX_PREDEFINED_MODELS.DEFAULT;
+      this.catalog = {
+        OPTIONS: options,
+        DEFAULT: options.some(({ value }) => value === preferred) ? preferred : options[0].value,
+      };
+      this.catalogExpiresAt = Date.now() + CODEX_CATALOG_TTL_MS;
+      return this.catalog;
+    }).catch(() => {
+      this.catalog ??= CODEX_PREDEFINED_MODELS;
+      this.catalogExpiresAt = Date.now() + 30_000;
+      if (refresh) throw new Error('Unable to refresh the Codex model list.');
+      return this.catalog;
+    }).finally(() => { this.catalogRequest = undefined; });
+    return this.catalogRequest;
+  }
+
   private async readCatalog(refresh: boolean): Promise<ProviderModelsDefinition> {
     const target = await this.readBedrockTarget();
     if (!target) {
-      return CODEX_PREDEFINED_MODELS;
+      return this.readStandardCatalog(refresh);
     }
 
     const { options, source } = await this.loadBedrockCatalog({
@@ -328,11 +381,11 @@ export class CodexProviderModels implements IProviderModels {
           const availableIds = target.endpoint === 'mantle'
             ? await bedrock.listMantleModelIds()
             : (await bedrock.listInferenceProfiles()).map((profile) => profile.id);
-          return { options: buildCodexBedrockModelOptions(cliCatalog, new Set(availableIds)) };
+          return { options: buildCodexModelOptions(cliCatalog, new Set(availableIds)) };
         } catch (error) {
           // The CLI's list still names ids its Bedrock provider takes.
           return {
-            options: buildCodexBedrockModelOptions(cliCatalog, null),
+            options: buildCodexModelOptions(cliCatalog, null),
             error: error instanceof Error ? error.message : String(error),
           };
         }

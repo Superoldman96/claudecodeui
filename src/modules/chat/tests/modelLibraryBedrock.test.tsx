@@ -135,16 +135,19 @@ test('a refresh that fails after a switch to another provider keeps its error on
   await waitFor(() => assert.equal(screen.getByRole('alert').textContent, 'Amazon Bedrock answered 403'));
 });
 
-test('a provider off Bedrock has no refresh', () => {
+test('Codex refreshes its CLI catalog without requiring Bedrock', async () => {
+  const calls: LLMProvider[] = [];
   render(
     <ModelLibraryPanel
       initialProvider="codex"
-      providerModelCatalog={{ codex: BUILT_IN_CATALOG }}
-      actions={createActions(async () => {})}
+      providerModelCatalog={{ codex: BUILT_IN_CATALOG, claude: BUILT_IN_CATALOG }}
+      actions={createActions(async (provider) => { calls.push(provider); })}
     />,
   );
 
-  assert.equal(screen.queryByRole('button', { name: /Refresh/ }), null);
   assert.equal(isShown(/Amazon Bedrock/), false);
-  assert.equal(isShown('Maintained by CloudCLI and read-only'), true);
+  fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
+  await waitFor(() => assert.deepEqual(calls, ['codex']));
+  fireEvent.click(screen.getByRole('button', { name: /Claude/ }));
+  assert.equal(screen.queryByRole('button', { name: /Refresh/ }), null);
 });

@@ -376,6 +376,9 @@
     "dismiss": "关闭失败提示"
   },
   "modelLibrary": {
+    "codexSource": "从已安装的 Codex CLI 获取模型列表",
+    "bedrockRefresh": "刷新",
+    "bedrockRefreshFailed": "无法刷新模型列表。",
     "effortLevels": "推理级别",
     "effortLevelsHint": "选择此模型支持的推理强度级别。若未选择任何级别，将无法在输入框中为此模型选择级别。",
     "effortSummary": "推理：{{levels}}",
