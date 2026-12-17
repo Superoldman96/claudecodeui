@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MutableRefObject, MouseEvent } from 'react';
-import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Clipboard, Keyboard, KeyboardOff, Send } from 'lucide-react';
+import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Clipboard, Keyboard, KeyboardOff, List, CornerDownLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Terminal } from '@xterm/xterm';
+
+import { installMobileTerminalInput } from '@/modules/shell/utils/mobileTerminalInput';
 
 type Shortcut =
   | { type: 'key'; id: string; label: string; sequence: string }
@@ -49,17 +51,12 @@ function preventFocusSteal(event: MouseEvent<HTMLButtonElement>) {
   event.preventDefault();
 }
 
-function resizeDraft(field: HTMLTextAreaElement) {
-  field.style.height = 'auto';
-  field.style.height = `${field.scrollHeight + 2}px`;
-}
-
-/** Used by both shell layouts and WebTerminalMobileControls to compose native mobile text and send terminal control keys. */
+/** Used by Shell and the bundled Terminal to control the active xterm without a separate editor. */
 export default function TerminalShortcutsPanel({ terminalRef, isConnected }: TerminalShortcutsPanelProps) {
   const { t } = useTranslation('settings');
-  const draftRef = useRef<HTMLTextAreaElement>(null);
-  // Ignore action taps until the keyboard has committed its current candidate.
-  const composing = useRef(false);
+  const inputRef = useRef<ReturnType<typeof installMobileTerminalInput>>();
+  // Reflect focus changes from taps in the terminal as well as the keyboard toggle.
+  const [focused, setFocused] = useState(false);
   // Keep optional keys out of the reading area until the user asks for them.
   const [expanded, setExpanded] = useState(false);
   // The soft keyboard has no modifier keys. Latch them for the next single key.
@@ -70,45 +67,48 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
   const [showPasteHint, setShowPasteHint] = useState(false);
 
   function sendKey(sequence: string) {
-    if (!isConnected) return;
+    const terminal = terminalRef.current;
+    if (!isConnected || !terminal || inputRef.current?.isComposing()) return;
+    setShowPasteHint(false);
     if (ctrlActive && /^[a-z]$/i.test(sequence)) {
       sequence = String.fromCharCode(sequence.toLowerCase().charCodeAt(0) - 96);
     }
-    terminalRef.current?.input(altActive ? '\x1b' + sequence : sequence);
+    terminal.input(altActive ? '\x1b' + sequence : sequence);
     setCtrlActive(false);
     setAltActive(false);
   }
 
-  function sendDraft(enter: boolean) {
-    const field = draftRef.current;
-    const terminal = terminalRef.current;
-    if (!field || !terminal || !isConnected || composing.current) return;
-
-    // Read the native value only on an explicit action. A candidate confirmation,
-    // space, return, or paste in the textarea must never execute a command.
-    const text = field.value;
-    if ((ctrlActive || altActive) && text.length === 1) {
-      sendKey(text);
-    } else {
-      if (text) terminal.paste(text);
-      if (enter) terminal.input('\r');
-      setCtrlActive(false);
-      setAltActive(false);
-    }
-    field.value = '';
-    resizeDraft(field);
-    setShowPasteHint(false);
-  }
+  // Updating a modifier must not tear down the IME mid-composition.
+  const sendRef = useRef(sendKey);
+  useLayoutEffect(() => { sendRef.current = sendKey; });
+  useEffect(() => {
+    const terminal = isConnected ? terminalRef.current : null;
+    const field = terminal?.textarea;
+    if (!terminal || !field) return;
+    const syncFocus = () => setFocused(document.activeElement === field);
+    syncFocus();
+    field.addEventListener('focus', syncFocus);
+    field.addEventListener('blur', syncFocus);
+    const input = installMobileTerminalInput(terminal, text => sendRef.current(text));
+    inputRef.current = input;
+    return () => {
+      field.removeEventListener('focus', syncFocus);
+      field.removeEventListener('blur', syncFocus);
+      input?.dispose();
+      inputRef.current = undefined;
+    };
+  }, [isConnected, terminalRef]);
 
   async function pasteFromClipboard() {
-    const field = draftRef.current;
-    if (!field || !isConnected || composing.current) return;
-    field.focus({ preventScroll: true });
+    const terminal = terminalRef.current;
+    if (!isConnected || !terminal || inputRef.current?.isComposing()) return;
+    terminal.focus();
+    const input = inputRef.current;
     try {
       const text = await navigator.clipboard.readText();
-      if (!text || field !== draftRef.current || field.disabled || composing.current) return;
-      field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
-      resizeDraft(field);
+      // Permission prompts can outlive a session or tab switch.
+      if (!text || input !== inputRef.current || input?.isComposing()) return;
+      terminal.paste(text);
       setShowPasteHint(false);
     } catch {
       setShowPasteHint(true);
@@ -116,37 +116,13 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
   }
 
   return (
-    <div className="shrink-0 border-t border-border bg-card px-1.5 py-1 md:hidden [@media(pointer:coarse)]:block">
+    <div className="shell-controls shrink-0 border-t border-border bg-card px-1.5 py-1 md:hidden [@media(pointer:coarse)]:block">
       {expanded && (
         <div
           className="scrollbar-hide flex items-center gap-1 overflow-x-auto overscroll-x-contain pb-1"
           aria-label={t('terminalShortcuts.title')}
           role="group"
         >
-          <button
-            type="button"
-            className={KEY_BTN}
-            onMouseDown={preventFocusSteal}
-            onClick={() => sendDraft(false)}
-            disabled={!isConnected}
-          >
-            {t('terminalShortcuts.insert')}
-          </button>
-          <button
-            type="button"
-            className={KEY_BTN}
-            onMouseDown={preventFocusSteal}
-            onClick={() => {
-              draftRef.current?.blur();
-              terminalRef.current?.blur();
-              setExpanded(false);
-              setCtrlActive(false);
-              setAltActive(false);
-            }}
-            aria-label={t('terminalShortcuts.hideKeyboard')}
-          >
-            <KeyboardOff className="h-5 w-5" />
-          </button>
           {MOBILE_KEYS.map((key) => {
             if (key.type === 'modifier') {
               const isCtrl = key.modifier === 'ctrl';
@@ -187,7 +163,7 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
           {t('terminalShortcuts.pasteHint')}
         </p>
       )}
-      <div className="flex items-end gap-1">
+      <div className="flex items-center justify-between gap-1">
         <button
           type="button"
           onMouseDown={preventFocusSteal}
@@ -200,7 +176,26 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
           aria-expanded={expanded}
           aria-label={t(expanded ? 'terminalShortcuts.handle.closePanel' : 'terminalShortcuts.handle.openPanel')}
         >
-          <Keyboard className="h-5 w-5" />
+          <List className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          onMouseDown={preventFocusSteal}
+          onClick={() => {
+            if (focused) {
+              terminalRef.current?.blur();
+              setExpanded(false);
+              setCtrlActive(false);
+              setAltActive(false);
+            } else {
+              terminalRef.current?.focus();
+            }
+          }}
+          disabled={!isConnected}
+          className={ICON_BTN}
+          aria-label={t(focused ? 'terminalShortcuts.hideKeyboard' : 'terminalShortcuts.showKeyboard')}
+        >
+          {focused ? <KeyboardOff className="h-5 w-5" /> : <Keyboard className="h-5 w-5" />}
         </button>
         <button
           type="button"
@@ -212,34 +207,15 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
         >
           <Clipboard className="h-5 w-5" />
         </button>
-        <textarea
-          ref={draftRef}
-          rows={1}
-          disabled={!isConnected}
-          aria-label={t('terminalShortcuts.draft')}
-          placeholder={t('terminalShortcuts.draft')}
-          autoCapitalize="none"
-          autoCorrect="off"
-          autoComplete="off"
-          spellCheck={false}
-          onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { composing.current = false; }}
-          onBlur={() => { composing.current = false; }}
-          onInput={(event) => {
-            resizeDraft(event.currentTarget);
-            setShowPasteHint(false);
-          }}
-          className="shell-draft max-h-24 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-xl border border-input bg-background px-3 py-2.5 text-base leading-[22px] text-foreground focus:border-primary focus:outline-none"
-        />
         <button
           type="button"
           onMouseDown={preventFocusSteal}
-          onClick={() => sendDraft(true)}
+          onClick={() => sendKey('\r')}
           disabled={!isConnected}
-          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground disabled:opacity-40"
-          aria-label={t('terminalShortcuts.send')}
+          className={ICON_BTN}
+          aria-label={t('terminalShortcuts.enter')}
         >
-          <Send className="h-5 w-5" />
+          <CornerDownLeft className="h-5 w-5" />
         </button>
         <button
           type="button"

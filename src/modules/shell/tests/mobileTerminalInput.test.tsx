@@ -7,79 +7,115 @@ import TerminalShortcutsPanel from '@/modules/shell/TerminalShortcutsPanel';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 afterEach(() => {
+  document.querySelector('.xterm')?.remove();
   vi.unstubAllGlobals();
 });
 
-function renderPanel() {
-  const terminal = { input: vi.fn(), paste: vi.fn(), scrollToBottom: vi.fn(), blur: vi.fn() };
+function renderPanel(coarse = true) {
+  vi.stubGlobal('matchMedia', () => ({ matches: coarse }));
+  const element = document.createElement('div');
+  element.className = 'xterm';
+  const field = document.createElement('textarea');
+  const preview = document.createElement('span');
+  preview.className = 'composition-view';
+  element.append(field, preview);
+  document.body.append(element);
+  const terminal = {
+    element, textarea: field, options: { fontSize: 14 }, onRender: () => ({ dispose: vi.fn() }),
+    input: vi.fn(), paste: vi.fn(), scrollToBottom: vi.fn(), focus: () => field.focus(), blur: () => field.blur(),
+  };
   const terminalRef = { current: terminal as unknown as Terminal };
-  render(<TerminalShortcutsPanel terminalRef={terminalRef} isConnected />);
-  const field = screen.getByRole<HTMLTextAreaElement>('textbox');
-  const send = screen.getByRole('button', { name: 'terminalShortcuts.send' });
-  const paste = screen.getByRole('button', { name: 'terminalShortcuts.paste' });
-  return { terminal, field, send, paste };
+  const { unmount } = render(<TerminalShortcutsPanel terminalRef={terminalRef} isConnected />);
+  const button = (name: string) => screen.getByRole('button', { name: 'terminalShortcuts.' + name });
+  return { terminal, field, preview, button, unmount };
 }
 
-test('IME candidates and Return stay local until Send, including punctuation, spaces and newlines', () => {
-  const { field, send, terminal } = renderPanel();
-  const text = '  中文， 測試！ $()\n第二行  ';
+test('direct composition previews at the cursor and commits once without submitting', () => {
+  const { terminal, field, preview, button } = renderPanel();
+  expect(screen.getAllByRole('textbox')).toEqual([field]);
+  fireEvent.click(button('showKeyboard'));
+  expect(document.activeElement).toBe(field);
+  const xtermInput = vi.fn();
+  field.addEventListener('input', xtermInput, true);
+  field.style.top = '50px';
   fireEvent.compositionStart(field);
-  fireEvent.input(field, { target: { value: 'zhong' }, isComposing: true });
-  fireEvent.click(send);
-  fireEvent.compositionEnd(field);
+  fireEvent.compositionUpdate(field, { data: 'zhong' });
+  fireEvent.input(field, { data: 'zhong', isComposing: true, inputType: 'insertCompositionText' });
+  expect(preview.textContent).toBe('zhong');
+  expect(preview.style.top).toBe('50px');
   fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
-  fireEvent.input(field, { target: { value: text } });
-  expect(terminal.paste).not.toHaveBeenCalled();
+  fireEvent.click(button('enter'));
   expect(terminal.input).not.toHaveBeenCalled();
-  fireEvent.click(send);
-  expect(terminal.paste).toHaveBeenCalledExactlyOnceWith(text);
-  expect(terminal.input).toHaveBeenCalledExactlyOnceWith('\r');
-  expect(field.value).toBe('');
+  fireEvent.compositionEnd(field, { data: '中文' });
+  fireEvent.input(field, { data: '中文', inputType: 'insertText' });
+  expect(preview.textContent).toBe('');
+  expect(terminal.input).toHaveBeenCalledExactlyOnceWith('中文');
+  expect(xtermInput).not.toHaveBeenCalled();
+  expect(terminal.paste).not.toHaveBeenCalled();
 });
 
-test('paste replaces the native selection for review and insert sends the draft without Enter', async () => {
-  vi.stubGlobal('navigator', { clipboard: { readText: async () => ' A + B ' } });
-  const { field, paste, terminal } = renderPanel();
-  field.value = '前中後';
-  field.setSelectionRange(1, 2);
-  fireEvent.click(paste);
-  await waitFor(() => expect(field.value).toBe('前 A + B 後'));
-  expect(terminal.paste).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'terminalShortcuts.handle.openPanel' }));
-  fireEvent.click(screen.getByRole('button', { name: 'terminalShortcuts.insert' }));
-  expect(terminal.paste).toHaveBeenCalledExactlyOnceWith('前 A + B 後');
-  expect(terminal.input).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: 'Esc' }));
-  expect(terminal.input).toHaveBeenCalledExactlyOnceWith('\x1b');
+test('cancellation, punctuation, repeated spaces, direct deletion and Return preserve order', () => {
+  const { terminal, field } = renderPanel();
+  fireEvent.compositionStart(field);
+  fireEvent.compositionEnd(field, { data: '' });
+  for (const data of ['，', ' ', ' ', '$', 'Ａ', 'a', '。']) {
+    fireEvent.keyDown(field, { keyCode: 229 });
+    fireEvent.input(field, { inputType: 'insertText', data });
+  }
+  fireEvent.input(field, { inputType: 'deleteContentBackward' });
+  fireEvent.input(field, { inputType: 'insertLineBreak' });
+  expect(terminal.input.mock.calls.flat().join('')).toBe('，  $Ａa。\x7f\r');
 });
 
-test('dismissing the keyboard keeps unsent text and closes the shortcut row', () => {
-  const { field, terminal } = renderPanel();
-  field.focus();
-  field.value = '未傳送 ！';
-  const toggle = screen.getByRole('button', { name: 'terminalShortcuts.handle.openPanel' });
-  // WebKit dispatches a compatibility mousedown before the click on a touch tap.
+test('paste uses xterm paste without extra Return and the native paste event works after denial', async () => {
+  const readText = vi.fn().mockResolvedValueOnce('  貼上\n第二行 ').mockRejectedValueOnce(new Error('denied'));
+  vi.stubGlobal('navigator', { clipboard: { readText } });
+  const { field, terminal, button } = renderPanel();
+  fireEvent.click(button('paste'));
+  await waitFor(() => expect(terminal.paste).toHaveBeenCalledExactlyOnceWith('  貼上\n第二行 '));
+  fireEvent.click(button('paste'));
+  expect((await screen.findByRole('status')).textContent).toBe('terminalShortcuts.pasteHint');
+  expect(document.activeElement).toBe(field);
+  expect(fireEvent.paste(field, { clipboardData: { getData: () => '中文' } })).toBe(false);
+  expect(terminal.paste).toHaveBeenLastCalledWith('中文');
+  expect(terminal.input).not.toHaveBeenCalled();
+});
+
+test('shortcut taps retain keyboard focus and apply a modifier only to the next character', () => {
+  const { field, terminal, button } = renderPanel();
+  fireEvent.click(button('showKeyboard'));
+  const toggle = button('handle.openPanel');
   expect(fireEvent.mouseDown(toggle)).toBe(false);
   fireEvent.click(toggle);
   expect(document.activeElement).toBe(field);
-  fireEvent.click(screen.getByRole('button', { name: 'terminalShortcuts.hideKeyboard' }));
+  fireEvent.click(screen.getByRole('button', { name: 'CTRL' }));
+  fireEvent.input(field, { data: 'a', inputType: 'insertText' });
+  fireEvent.input(field, { data: 'a', inputType: 'insertText' });
+  fireEvent.click(button('enter'));
+  expect(terminal.input.mock.calls.flat()).toEqual(['\x01', 'a', '\r']);
+  fireEvent.click(button('hideKeyboard'));
   expect(document.activeElement).not.toBe(field);
-  expect(terminal.blur).toHaveBeenCalledOnce();
-  expect(field.value).toBe('未傳送 ！');
-  expect(terminal.input).not.toHaveBeenCalled();
-  expect(terminal.paste).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: 'Esc' })).toBeNull();
 });
 
-test('blocked clipboard reads leave native paste available and do not change the draft', async () => {
-  vi.stubGlobal('navigator', { clipboard: { readText: async () => { throw new Error('denied'); } } });
-  const { field, paste, terminal } = renderPanel();
-  field.value = 'draft';
-  fireEvent.click(paste);
-  expect((await screen.findByRole('status')).textContent).toBe('terminalShortcuts.pasteHint');
-  expect(document.activeElement).toBe(field);
-  expect(field.value).toBe('draft');
-  expect(fireEvent.paste(field)).toBe(true);
+test('a pending clipboard request cannot paste into a closed terminal', async () => {
+  const { terminal, button, unmount } = renderPanel();
+  let resolve!: (value: string) => void;
+  const request = new Promise<string>(done => { resolve = done; });
+  vi.stubGlobal('navigator', { clipboard: { readText: () => request } });
+  fireEvent.click(button('paste'));
+  unmount();
+  resolve('stale');
+  await request;
+  expect(terminal.paste).not.toHaveBeenCalled();
+});
+
+test('desktop text events stay with xterm', () => {
+  const { field, terminal } = renderPanel(false);
+  const listener = vi.fn();
+  field.addEventListener('input', listener);
+  fireEvent.input(field, { data: 'a', inputType: 'insertText' });
+  expect(listener).toHaveBeenCalledOnce();
   expect(terminal.input).not.toHaveBeenCalled();
 });
 

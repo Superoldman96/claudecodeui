@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { Terminal } from '@xterm/xterm';
 
 import TerminalShortcutsPanel from '@/modules/shell/TerminalShortcutsPanel';
@@ -16,14 +16,13 @@ type WebTerminalSession = {
 
 type TerminalTab = {
   session: WebTerminalSession;
-  active: boolean;
   connected: boolean;
 };
 
 /** Used by the plugins module to give the bundled terminal the same touch controls as Shell. */
 export default function WebTerminalMobileControls({ containerRef }: { containerRef: RefObject<HTMLDivElement> }) {
-  // Keep each native draft mounted when the user changes terminal tabs.
-  const [tabs, setTabs] = useState<TerminalTab[]>([]);
+  // Only the visible session owns touch and input listeners.
+  const [tab, setTab] = useState<TerminalTab | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -33,11 +32,10 @@ export default function WebTerminalMobileControls({ containerRef }: { containerR
       const state = (window as Window & {
         __wtState?: { sessions: Map<string, WebTerminalSession>; activeId: string | null };
       }).__wtState;
-      if (!state?.sessions) return;
-      const attached = [...state.sessions.values()].filter(session => container.contains(session.el));
-      setTabs(attached.map(session => ({
-        session, active: session.id === state.activeId, connected: session.status === 'connected',
-      })));
+      const session = state?.activeId ? state.sessions.get(state.activeId) : undefined;
+      setTab(session && container.contains(session.el)
+        ? { session, connected: session.status === 'connected' }
+        : null);
     };
 
     // Only observe pane additions, removals and visibility (including the
@@ -64,7 +62,8 @@ export default function WebTerminalMobileControls({ containerRef }: { containerR
     };
   }, [containerRef]);
 
-  const active = tabs.find(tab => tab.active)?.session;
+  const active = tab?.session;
+  const terminalRef = useMemo(() => ({ current: active?.terminal ?? null }), [active]);
   useEffect(() => {
     if (!active) return;
     const selection = installMobileTerminalSelection(active.terminal, active.el, {
@@ -74,23 +73,14 @@ export default function WebTerminalMobileControls({ containerRef }: { containerR
         active.show(); // Refit the pane and report its new dimensions to the PTY.
       },
     });
-    return () => {
-      selection?.dispose();
-      active.terminal.textarea?.removeAttribute('inert');
-    };
+    return () => selection?.dispose();
   }, [active]);
 
-  return tabs.map(({ session, active: visible, connected }) => (
-    <div
-      key={session.id}
-      hidden={!visible}
-      className="shrink-0"
-      // The plugin calls xterm.focus() after a keyboard resize. Keep the
-      // native editor focused through composition and restore xterm on blur.
-      onFocus={() => session.terminal.textarea?.setAttribute('inert', '')}
-      onBlur={() => session.terminal.textarea?.removeAttribute('inert')}
-    >
-      <TerminalShortcutsPanel terminalRef={{ current: session.terminal }} isConnected={visible && connected} />
-    </div>
-  ));
+  return tab ? (
+    <TerminalShortcutsPanel
+      key={tab.session.id}
+      terminalRef={terminalRef}
+      isConnected={tab.connected}
+    />
+  ) : null;
 }

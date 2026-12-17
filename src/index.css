@@ -667,8 +667,7 @@
     }
 
     .chat-message,
-    .chat-input-placeholder,
-    .shell-draft {
+    .chat-input-placeholder {
       -webkit-user-select: text;
       user-select: text;
       -webkit-touch-callout: default;
@@ -814,13 +813,24 @@
 /* Keep the terminal readable while typing with a small visual viewport.
    The headers return when the keyboard closes or the user leaves the input. */
 @media (pointer: coarse) {
-  html[data-short-viewport] .workspace-viewport:has(.shell-draft:focus, .xterm-helper-textarea:focus)
+  html[data-short-viewport] .workspace-viewport:has(.xterm-helper-textarea:focus)
     :is(.workspace-header, .shell-header, .web-terminal-host .wt-toolbar) {
     display: none;
   }
 
-  html[data-short-viewport] .workspace-viewport .shell-draft {
-    max-height: 44px;
+  /* A focused caret must never scroll a terminal pane while it refits. */
+  .xterm.shell-touch .xterm-screen {
+    overflow: clip;
+  }
+
+  /* Keep the native IME target at the cursor without focus zoom or a
+     transition from xterm's default offscreen position. */
+  .xterm .xterm-helper-textarea {
+    font-size: 16px !important;
+    transition: none;
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 }
 
@@ -833,11 +843,11 @@
 
 /* Leave the upstream key bar available until the touch controls are attached.
    The workspace already tracks the keyboard, including its viewport offset. */
-.web-terminal-host:has(.shell-draft) .wt-keybar {
+.web-terminal-host:has(.shell-controls) .wt-keybar {
   display: none;
 }
 
-.web-terminal-host:has(.shell-draft) .wt-root {
+.web-terminal-host:has(.shell-controls) .wt-root {
   max-height: 100%;
 }
 

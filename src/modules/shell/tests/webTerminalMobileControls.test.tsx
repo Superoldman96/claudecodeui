@@ -14,14 +14,15 @@ function session(id: string) {
   const el = document.createElement('div');
   const overlay = document.createElement('div');
   overlay.hidden = true;
-  el.append(overlay);
+  const textarea = document.createElement('textarea');
+  el.append(overlay, textarea);
   return {
     id, el, overlay, status: 'connected',
-    terminal: { input: vi.fn(), paste: vi.fn(), textarea: document.createElement('textarea') },
+    terminal: { input: vi.fn(), paste: vi.fn(), textarea, element: el, onRender: () => ({ dispose: vi.fn() }) },
   };
 }
 
-test('terminal tab changes isolate drafts and disconnects disable sending until the pane reconnects', async () => {
+test('terminal input follows the active pane, detaches while disconnected and resumes on reconnect', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   const container = document.createElement('div');
   const panes = document.createElement('div');
@@ -33,36 +34,38 @@ test('terminal tab changes isolate drafts and disconnects disable sending until 
   const { unmount } = render(<WebTerminalMobileControls containerRef={{ current: container }} />);
   panes.append(first.el);
   container.append(panes);
-  const draft = await screen.findByRole<HTMLTextAreaElement>('textbox');
-  fireEvent.focus(draft);
-  expect(first.terminal.textarea.hasAttribute('inert')).toBe(true);
-  fireEvent.input(draft, { target: { value: '  中文， 草稿！' } });
+  const enter = () => screen.getByRole<HTMLButtonElement>('button', { name: 'terminalShortcuts.enter' });
+  await waitFor(() => expect(enter().disabled).toBe(false));
+  expect(screen.queryByRole('textbox')).toBeNull();
+  const type = (pane: typeof first, data: string) => fireEvent.input(pane.terminal.textarea, { data, inputType: 'insertText' });
+  type(first, '中文');
+  expect(first.terminal.input).toHaveBeenCalledExactlyOnceWith('中文');
 
+  const firstButton = enter();
   state.sessions.set(second.id, second);
   state.activeId = second.id;
   first.el.hidden = true;
   panes.append(second.el);
-  await waitFor(() => expect(screen.getByRole('textbox')).not.toBe(draft));
-  expect(first.terminal.textarea.hasAttribute('inert')).toBe(false);
-  const other = screen.getByRole<HTMLTextAreaElement>('textbox');
-  expect(other.value).toBe('');
-  fireEvent.input(other, { target: { value: 'second' } });
-  fireEvent.click(screen.getByRole('button', { name: 'terminalShortcuts.send' }));
-  expect(second.terminal.paste).toHaveBeenCalledWith('second');
-  expect(first.terminal.paste).not.toHaveBeenCalled();
+  await waitFor(() => expect(enter()).not.toBe(firstButton));
+  type(first, 'hidden');
+  type(second, ' test ');
+  expect(first.terminal.input).toHaveBeenCalledTimes(1);
+  expect(second.terminal.input).toHaveBeenCalledExactlyOnceWith(' test ');
 
   state.activeId = first.id;
   second.el.hidden = true;
   first.el.hidden = false;
   first.status = 'reconnecting';
   first.overlay.hidden = false;
-  await waitFor(() => expect(screen.getByRole('textbox')).toBe(draft));
-  expect(draft.value).toBe('  中文， 草稿！');
-  expect(draft.disabled).toBe(true);
+  await waitFor(() => expect(enter().disabled).toBe(true));
+  type(first, 'offline');
+  expect(first.terminal.input).toHaveBeenCalledTimes(1);
   first.status = 'connected';
   first.overlay.hidden = true;
-  await waitFor(() => expect(draft.disabled).toBe(false));
-  fireEvent.focus(draft);
+  await waitFor(() => expect(enter().disabled).toBe(false));
+  type(first, '！');
+  expect(first.terminal.input).toHaveBeenLastCalledWith('！');
   unmount();
-  expect(first.terminal.textarea.hasAttribute('inert')).toBe(false);
+  type(first, 'detached');
+  expect(first.terminal.input).toHaveBeenCalledTimes(2);
 });
