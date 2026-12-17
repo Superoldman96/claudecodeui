@@ -198,9 +198,10 @@ test('a stored value written by a newer client falls back to following the syste
   assert.equal(result.current.isDarkMode, true);
 });
 
-test('standalone theme changes keep the iPhone status bar opaque', () => {
+test('standalone theme changes tint the status bar without switching its layout', () => {
   const status = document.createElement('meta');
   status.name = 'apple-mobile-web-app-status-bar-style';
+  status.content = 'default';
   const color = document.createElement('meta');
   color.name = 'theme-color';
   document.head.append(status, color);
@@ -209,10 +210,11 @@ test('standalone theme changes keep the iPhone status bar opaque', () => {
     assert.equal(status.content, 'default');
     assert.equal(color.content, '#f7f6f3');
     act(() => result.current.setThemeMode('dark'));
-    assert.equal(status.content, 'black');
+    assert.equal(status.content, 'default');
     assert.equal(color.content, '#141414');
     act(() => result.current.setThemeMode('light'));
     assert.equal(status.content, 'default');
+    assert.equal(color.content, '#f7f6f3');
   } finally {
     status.remove();
     color.remove();

@@ -154,14 +154,44 @@
     background-color: hsl(var(--background));
   }
 
-  /* Root element with safe area padding for PWA */
+  /* Size against html/body: iOS can include the system status bar in 100vh
+     even when the standalone viewport starts below it. */
   #root {
-    min-height: 100vh;
+    min-height: 100%;
     margin: 0;
     padding: 0;
     box-sizing: border-box;
   }
   
+  /* iOS samples the top edge for a fixed surface before applying its scroll
+     blur. The workspace starts below that edge and moves with the keyboard.
+     Keep a separate full-width box at y=0, even with a zero inset. Clip the
+     paint to the safe area so the 12px sampling strip never covers controls. */
+  .pwa-top-edge {
+    display: none;
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 1;
+    pointer-events: none;
+    box-sizing: content-box;
+    height: var(--header-safe-area-top);
+    padding-bottom: 12px;
+    background-color: hsl(var(--background));
+    background-clip: content-box;
+    transition: none;
+  }
+
+  @media (display-mode: standalone) {
+    .pwa-top-edge {
+      display: block;
+    }
+  }
+
+  /* Also cover WebViews that expose standalone only through navigator. */
+  body.pwa-mode .pwa-top-edge {
+    display: block;
+  }
+
   /* Apply safe area padding in standalone mode */
   @supports (padding-top: env(safe-area-inset-top)) {
     @media (display-mode: standalone) {
@@ -177,14 +207,14 @@
   body.pwa-mode #root {
     padding-left: var(--safe-area-inset-left);
     padding-right: var(--safe-area-inset-right);
-    height: 100vh;
+    height: 100%;
     overflow: hidden;
   }
 
   /* Fixed children ignore #root padding. Reserve each inset once and let the
      keyboard cover the home indicator instead of adding both heights. */
   .workspace-viewport {
-    top: calc(var(--workspace-top, 0px) + env(safe-area-inset-top, 0px));
+    top: calc(var(--workspace-top, 0px) + var(--header-safe-area-top));
     right: env(safe-area-inset-right, 0px);
     bottom: max(var(--workspace-bottom, 0px), env(safe-area-inset-bottom, 0px));
     left: env(safe-area-inset-left, 0px);

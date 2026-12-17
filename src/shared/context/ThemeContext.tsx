@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { ThemeMode } from '@/shared/types';
@@ -68,12 +68,9 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   // separate. Persisting from here would also fire on mount — before the stored
   // theme had been fetched — writing this device's system default over the
   // theme the user actually chose on another one.
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.classList.toggle('dark', isDarkMode);
-    // Keep the system bar opaque in both themes. In standalone mode a
-    // translucent bar can place the workspace underneath iOS's top overlay.
-    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')
-      ?.setAttribute('content', isDarkMode ? 'black' : 'default');
+    // Tint the system bar before paint without switching iOS status bar layouts.
     document.querySelector('meta[name="theme-color"]')
       ?.setAttribute('content', isDarkMode ? '#141414' : '#f7f6f3');
   }, [isDarkMode]);
