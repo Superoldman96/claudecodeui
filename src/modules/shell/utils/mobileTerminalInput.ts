@@ -69,6 +69,12 @@ export function installMobileTerminalInput(terminal: Terminal, send: (text: stri
   // shortcuts, navigation keys, Backspace and Return to xterm.
   const onKey = (event: KeyboardEvent) => {
     if (event.target !== field) return;
+    // A candidate confirmation can emit an unmarked Return in the same turn.
+    if (committed !== null && event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (composing || event.isComposing || event.keyCode === 229 ||
         (!event.ctrlKey && !event.altKey && !event.metaKey && event.key?.length === 1)) {
       event.stopPropagation();
@@ -109,7 +115,8 @@ export function installMobileTerminalInput(terminal: Terminal, send: (text: stri
     const { data, inputType, isComposing } = event as InputEvent;
     if (composing || isComposing || inputType === 'insertCompositionText') return;
     const text = data ?? field.value.replace(/^\u200b/, '');
-    const echo = committed !== null && (text === committed || inputType === 'insertFromComposition');
+    const echo = committed !== null && (text === committed || inputType === 'insertFromComposition' ||
+      inputType === 'insertLineBreak' || inputType === 'insertParagraph');
     clearCommit();
     reset();
     if (echo) return;

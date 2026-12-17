@@ -166,7 +166,7 @@ export default function Shell({
   }, [isConnected]);
 
   useEffect(() => {
-    // A touch user can choose the draft editor or tap xterm for direct key input.
+    // On touch devices let a tap open the keyboard so reconnecting does not interrupt reading.
     if (!isActive || !isInitialized || !isConnected || window.matchMedia?.('(pointer: coarse)').matches) {
       return;
     }

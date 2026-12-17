@@ -47,6 +47,7 @@ test('direct composition previews at the cursor and commits once without submitt
   fireEvent.click(button('enter'));
   expect(terminal.input).not.toHaveBeenCalled();
   fireEvent.compositionEnd(field, { data: '中文' });
+  expect(fireEvent.keyDown(field, { key: 'Enter', keyCode: 13 })).toBe(false);
   fireEvent.input(field, { data: '中文', inputType: 'insertText' });
   expect(preview.textContent).toBe('');
   expect(terminal.input).toHaveBeenCalledExactlyOnceWith('中文');

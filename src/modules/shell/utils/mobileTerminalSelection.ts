@@ -636,7 +636,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     const field = document.createElement('textarea');
     field.readOnly = true;
     field.value = text;
-    field.className = 'shell-draft block w-full rounded bg-background p-1 text-base text-foreground';
+    field.className = 'block w-full select-text rounded bg-background p-1 text-base text-foreground [-webkit-touch-callout:default]';
     const label = document.createElement('label');
     label.className = 'w-56 whitespace-normal p-1 text-xs text-white';
     label.textContent = i18n.t('settings:terminalShortcuts.copyHint');

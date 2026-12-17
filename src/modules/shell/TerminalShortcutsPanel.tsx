@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { MutableRefObject, MouseEvent } from 'react';
 import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Clipboard, Keyboard, KeyboardOff, List, CornerDownLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -81,7 +81,8 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
   // Updating a modifier must not tear down the IME mid-composition.
   const sendRef = useRef(sendKey);
   useLayoutEffect(() => { sendRef.current = sendKey; });
-  useEffect(() => {
+  // Install before a newly connected tab can receive its first keystroke.
+  useLayoutEffect(() => {
     const terminal = isConnected ? terminalRef.current : null;
     const field = terminal?.textarea;
     if (!terminal || !field) return;
