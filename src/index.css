@@ -859,8 +859,21 @@
     overflow: clip;
   }
 
-  /* Keep the native IME target at the cursor without focus zoom or a
-     transition from xterm's default offscreen position. */
+  /* xterm moves its transparent textarea on every cursor update. Keep the
+     native caret inside the visible pane so iOS doesn't chase redraws. */
+  .xterm.shell-touch .xterm-helpers {
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .xterm.shell-touch .xterm-helper-textarea {
+    top: max(0px, calc(100% - 3.5rem - var(--codex-shift, 0px))) !important;
+    left: 1rem !important;
+    width: 2rem !important;
+    height: 1rem !important;
+    line-height: 1rem !important;
+  }
+
   .xterm .xterm-helper-textarea {
     font-size: 16px !important;
     transition: none;

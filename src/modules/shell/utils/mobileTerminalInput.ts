@@ -4,7 +4,7 @@ import type { Terminal } from '@xterm/xterm';
 // even when all preceding characters have already been sent to the PTY.
 const ANCHOR = '\u200b';
 
-/** Route mobile text through xterm's own cursor-positioned textarea. */
+/** Route mobile text through xterm's own textarea and preview composition at the PTY cursor. */
 export function installMobileTerminalInput(terminal: Terminal, send: (text: string) => void) {
   const root = terminal.element;
   const field = terminal.textarea;
@@ -19,8 +19,10 @@ export function installMobileTerminalInput(terminal: Terminal, send: (text: stri
   let resetTimer: number | undefined;
 
   const reset = () => {
-    field.value = ANCHOR;
-    field.setSelectionRange(ANCHOR.length, ANCHOR.length);
+    if (field.value !== ANCHOR) field.value = ANCHOR;
+    if (field.selectionStart !== ANCHOR.length || field.selectionEnd !== ANCHOR.length) {
+      field.setSelectionRange(ANCHOR.length, ANCHOR.length);
+    }
   };
   const clearCommit = () => {
     window.clearTimeout(resetTimer);
@@ -31,31 +33,27 @@ export function installMobileTerminalInput(terminal: Terminal, send: (text: stri
     preview?.classList.remove('active');
     if (preview) preview.textContent = '';
   };
-  const positionCursor = () => {
-    // xterm 5 updates the helper on cursor movement, but a keyboard resize
-    // can reflow the last line without moving the PTY cursor. WebKit will
-    // otherwise scroll a clipped ancestor to reach the stale caret position.
-    if (screen && (composing || document.activeElement === field)) {
+  const positionPreview = () => {
+    if (!composing || !preview) return;
+    // The invisible native focus target stays fixed. Only the visible composition
+    // follows the cursor, so moving the PTY caret cannot pan the WebKit viewport.
+    if (screen) {
       const { cursorX, cursorY } = terminal.buffer.active;
       const height = screen.clientHeight / terminal.rows;
       const width = screen.clientWidth / terminal.cols;
-      field.style.top = `${Math.min(cursorY, terminal.rows - 1) * height}px`;
-      field.style.left = `${Math.min(cursorX, terminal.cols - 1) * width}px`;
-      field.style.height = field.style.lineHeight = `${height}px`;
-      field.style.width = `${width}px`;
+      preview.style.top = `${Math.min(cursorY, terminal.rows - 1) * height}px`;
+      preview.style.left = `${Math.min(cursorX, terminal.cols - 1) * width}px`;
+      preview.style.lineHeight = `${height}px`;
+    } else {
+      preview.style.top = field.style.top;
+      preview.style.left = field.style.left;
+      preview.style.lineHeight = field.style.lineHeight;
     }
-    if (!composing || !preview) return;
-    preview.style.top = field.style.top;
-    preview.style.left = field.style.left;
-    preview.style.lineHeight = field.style.lineHeight;
     preview.style.fontFamily = terminal.options.fontFamily ?? '';
     preview.style.fontSize = `${terminal.options.fontSize}px`;
   };
-  const render = terminal.onRender(positionCursor);
-  const focus = () => {
-    positionCursor();
-    reset();
-  };
+  const render = terminal.onRender(positionPreview);
+  const focus = reset;
   field.addEventListener('focus', focus, capture);
   field.addEventListener('blur', () => {
     clearCommit();
@@ -88,8 +86,9 @@ export function installMobileTerminalInput(terminal: Terminal, send: (text: stri
     clearCommit();
     composing = true;
     preview?.classList.add('active');
-    terminal.scrollToBottom();
-    positionCursor();
+    const { viewportY, baseY } = terminal.buffer.active;
+    if (viewportY < baseY) terminal.scrollToBottom();
+    positionPreview();
   }, capture);
   root.addEventListener('compositionupdate', (event) => {
     if (event.target !== field) return;

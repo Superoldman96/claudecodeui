@@ -40,7 +40,7 @@ class FakeSocket {
 
 const ref = <T,>(value: T): MutableRefObject<T> => ({ current: value });
 
-function renderConnection() {
+function renderConnection(codex = false) {
   const write = vi.fn();
   const clearTerminalScreen = vi.fn();
   const closeSocket = vi.fn();
@@ -55,7 +55,7 @@ function renderConnection() {
         fullPath: '/tmp/gone',
         path: '/tmp/gone',
       } as Project),
-      selectedSessionRef: ref<ProjectSession | null | undefined>(null),
+      selectedSessionRef: ref<ProjectSession | null | undefined>(codex ? { __provider: 'codex' } as ProjectSession : null),
       initialCommandRef: ref<string | null | undefined>(null),
       isPlainShellRef: ref(false),
       bypassPermissionsRef: ref(false),
@@ -152,6 +152,31 @@ describe('shell socket error frames', () => {
     vi.advanceTimersByTime(150);
     expect(write).toHaveBeenLastCalledWith(`${start}third${end}`);
     expect(write).toHaveBeenCalledTimes(3);
+  });
+
+  it('coalesces mobile Codex cursor jumps outside sync markers, including split hidden-cursor repaints', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const { write, socket } = renderConnection(true);
+    const output = (data: string) => socket.onmessage?.({ data: JSON.stringify({ type: 'output', data }) });
+    const first = '\x1b[?2026h\x1b[?25l\x1b[11;1H\x1b[?25h\x1b[?2026l';
+    const clear = '\x1b[?25l\r\x1b[2K';
+    const last = '› 中文\x1b[15;7H\x1b[?25h';
+    output(first);
+    vi.advanceTimersByTime(14);
+    output(clear);
+    vi.advanceTimersByTime(40);
+    expect(write).not.toHaveBeenCalled();
+    output(last);
+    vi.advanceTimersByTime(22);
+    expect(write).toHaveBeenCalledExactlyOnceWith(first + clear + last);
+    for (let i = 0; i < 10; i++) {
+      output(first);
+      vi.advanceTimersByTime(10);
+    }
+    expect(write).toHaveBeenLastCalledWith(first.repeat(10));
+    output('ordinary');
+    expect(write).toHaveBeenLastCalledWith('ordinary');
   });
 
   it('bounds unterminated frames, flushes before errors and drops pending data on disconnect', () => {

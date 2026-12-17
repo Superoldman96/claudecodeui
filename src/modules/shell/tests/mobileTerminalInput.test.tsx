@@ -21,6 +21,7 @@ function renderPanel(coarse = true) {
   element.append(field, preview);
   document.body.append(element);
   const terminal = {
+    buffer: { active: { baseY: 10, viewportY: 10, cursorY: 5, cursorX: 2 } },
     element, textarea: field, modes: { applicationCursorKeysMode: false }, options: { fontSize: 14 }, onRender: () => ({ dispose: vi.fn() }),
     input: vi.fn(), paste: vi.fn(), scrollToBottom: vi.fn(), focus: () => field.focus(), blur: () => field.blur(),
   };
@@ -53,6 +54,18 @@ test('direct composition previews at the cursor and commits once without submitt
   expect(terminal.input).toHaveBeenCalledExactlyOnceWith('中文');
   expect(xtermInput).not.toHaveBeenCalled();
   expect(terminal.paste).not.toHaveBeenCalled();
+});
+
+test('repeated IME sessions avoid scrolling a live terminal and return from scrollback just once', () => {
+  const { field, terminal } = renderPanel();
+  for (const data of ['測', '試', '。']) {
+    fireEvent.compositionStart(field);
+    fireEvent.compositionEnd(field, { data });
+  }
+  expect(terminal.scrollToBottom).not.toHaveBeenCalled();
+  terminal.buffer.active.viewportY = 3;
+  fireEvent.compositionStart(field);
+  expect(terminal.scrollToBottom).toHaveBeenCalledOnce();
 });
 
 test('cancellation, punctuation, repeated spaces, direct deletion and Return preserve order', () => {

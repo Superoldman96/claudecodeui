@@ -17,11 +17,13 @@ const SYNC_END = '\x1b[?2026l';
 
 // xterm 5.5 paints between writes even inside a synchronized update. Hold only
 // the unfinished frame (or a split start marker), preserving the exact PTY bytes.
-function createFrameWriter(write: (data: string) => void) {
+function createFrameWriter(write: (data: string) => void, inlineCodex: boolean) {
   let pending = '';
   let timer: number | undefined;
+  let settle: number | undefined;
   const reset = () => {
     window.clearTimeout(timer);
+    window.clearTimeout(settle);
     timer = undefined;
     pending = '';
   };
@@ -32,6 +34,19 @@ function createFrameWriter(write: (data: string) => void) {
   function push(data: string) {
     const text = pending + data;
     const start = text.lastIndexOf(SYNC_START);
+    // ConPTY can forward an empty sync pair and deliver the cursor jumps, clears
+    // and final cursor position in separate packets just after it. Wait for a
+    // short quiet gap, keeping the same hard deadline even on continuous output.
+    if (inlineCodex && (pending || text.includes('\x1b'))) {
+      pending = text;
+      if (pending.length >= 256 * 1024) return flush();
+      window.clearTimeout(settle);
+      timer ??= window.setTimeout(flush, 100);
+      if (start <= text.lastIndexOf(SYNC_END) && text.lastIndexOf('\x1b[?25l') <= text.lastIndexOf('\x1b[?25h')) {
+        settle = window.setTimeout(flush, 20);
+      }
+      return;
+    }
     let boundary = text.length;
     if (start > text.lastIndexOf(SYNC_END)) {
       boundary = start;
@@ -192,11 +207,13 @@ export function useShellConnection({
         wsRef.current = socket;
         frameWriterRef.current?.reset();
         const terminal = terminalRef.current;
+        const preferScrollback = window.matchMedia?.('(pointer: coarse)').matches === true;
+        const provider = isPlainShellRef.current ? 'plain-shell' : (selectedSessionRef.current?.__provider || readSelectedProvider());
         const frames = createFrameWriter(data => {
           if (wsRef.current !== socket || terminalRef.current !== terminal) return;
           terminal?.write(data);
           onOutputRef?.current?.();
-        });
+        }, preferScrollback && provider === 'codex');
         frameWriterRef.current = frames;
 
         socket.onopen = () => {
@@ -224,13 +241,13 @@ export function useShellConnection({
               projectPath: currentProject.fullPath || currentProject.path || '',
               sessionId: isPlainShellRef.current ? null : selectedSessionRef.current?.id || null,
               hasSession: isPlainShellRef.current ? false : Boolean(selectedSessionRef.current),
-              provider: isPlainShellRef.current ? 'plain-shell' : (selectedSessionRef.current?.__provider || readSelectedProvider()),
+              provider,
               cols: currentTerminal.cols,
               rows: currentTerminal.rows,
               initialCommand: initialCommandRef.current,
               isPlainShell: isPlainShellRef.current,
               forceRestart,
-              preferScrollback: window.matchMedia?.('(pointer: coarse)').matches === true,
+              preferScrollback,
               // Launch-time flag: bypass mode can only join the CLI's
               // shift+tab cycle when claude starts with it.
               bypassPermissions: bypassPermissionsRef.current,
