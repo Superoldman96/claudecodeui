@@ -149,3 +149,14 @@ test('a redraw keeps expanded groups and avoids scrolling on composer-only write
   act(() => { vi.advanceTimersByTime(120); });
   expect(historyRef.current).toBeNull();
 });
+
+test('ConPTY space-padded rows preserve tool boundaries, omission notices and the following reply', () => {
+  const { container } = setup([
+    '• Explored', '  └ List src', '• Called fetch · 20ms', '  … 17 earlier lines hidden',
+    '  └ output', '• Searched the web for test', '  後續說明',
+  ].map(text => text.padEnd(40)), [1, 2, 3, 4, 5, 6]);
+  const group = container.querySelector('details')!;
+  expect(group.querySelector('summary')?.textContent).toBe('3 calls');
+  expect(group.textContent).toContain('  … 17 earlier lines hidden\n  └ output');
+  expect(screen.getByText('後續說明').closest('details')).toBeNull();
+});

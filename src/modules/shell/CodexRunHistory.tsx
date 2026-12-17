@@ -9,7 +9,7 @@ import { findCodexComposer } from '@/shared/utils';
 const HISTORY_ROWS = 600;
 const TOOL = /^• (?:Ran\s+\S|Called(?: |$)|Failed |Interrupted |Explored$|Tool calls\b)/;
 const SEARCH = /^• (?:Searched (?:for |page\b|the web\b)|Opened (?:https?:\/\/|page\b))/;
-const CONTINUATION = /^  │(?: |$)/;
+const CONTINUATION = /^  (?:│(?: |$)|… \d+ earlier lines hidden$)/;
 const OUTPUT = /^  └(?: |$)/;
 
 type Block = { row: number; text: string; details?: string; count?: number; failed?: boolean };
@@ -23,9 +23,14 @@ function groupTools(buffer: IBuffer, start: number, end: number) {
     const line = buffer.getLine(row);
     if (!line) continue;
     const text = line.translateToString(true);
-    if (line.isWrapped && lines.length) lines[lines.length - 1].text += text;
+    // ConPTY can paint adjacent rows by filling the previous one with spaces.
+    // Keep structural lines separate even when xterm reports that as a soft wrap.
+    const previous = lines.at(-1);
+    const boundary = /^(?:[•›] |  [└│…] |    )/.test(text) || previous?.text.endsWith('  ');
+    if (line.isWrapped && previous && !boundary) previous.text += text;
     else lines.push({ row, text });
   }
+  for (const line of lines) line.text = line.text.trimEnd();
   const blocks: Block[] = [];
   let plain = 0;
   const flush = (until: number) => {
@@ -38,9 +43,7 @@ function groupTools(buffer: IBuffer, start: number, end: number) {
     const search = SEARCH.test(text);
     if (!search && !TOOL.test(text)) continue;
     let next = i + 1;
-    if (search) {
-      while (next < lines.length && /^  \S/.test(lines[next].text)) next++;
-    } else {
+    if (!search) {
       while (next < lines.length && CONTINUATION.test(lines[next].text)) next++;
       if (next === lines.length || !OUTPUT.test(lines[next].text)) continue;
       next++;
