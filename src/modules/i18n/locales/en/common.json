@@ -141,6 +141,7 @@
       "newFolder": "New Folder",
       "upload": "Upload Files",
       "refresh": "Refresh",
+      "actions": "Actions for {{name}}",
       "menuLabel": "File context menu",
       "loading": "Loading..."
     },

@@ -132,8 +132,19 @@
       "newFolder": "新增資料夾",
       "upload": "上傳檔案",
       "refresh": "重新整理",
-      "menuLabel": "檔案右鍵選單",
+      "actions": "{{name}} 的操作",
+      "menuLabel": "檔案操作選單",
       "loading": "載入中..."
+    },
+    "delete": {
+      "title": "確認刪除",
+      "folderWarning": "此資料夾和其中的所有內容都會永久刪除。",
+      "fileWarning": "此檔案會永久刪除。",
+      "confirm": "刪除"
+    },
+    "toast": {
+      "folderDeleted": "已刪除資料夾",
+      "fileDeleted": "已刪除檔案"
     }
   },
   "projectWizard": {

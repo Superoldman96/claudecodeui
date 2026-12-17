@@ -141,6 +141,7 @@
       "newFolder": "新建文件夹",
       "upload": "上传文件",
       "refresh": "刷新",
+      "actions": "{{name}} 的操作",
       "menuLabel": "文件上下文菜单",
       "loading": "加载中..."
     },

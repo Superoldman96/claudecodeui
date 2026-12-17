@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Copy, Download, FileText, FolderPlus, Pencil, RefreshCw, Trash2, Upload, type LucideIcon } from 'lucide-react';
+import { Copy, Download, FileText, FolderPlus, MoreHorizontal, Pencil, RefreshCw, Trash2, Upload, type LucideIcon } from 'lucide-react';
 
 import { cn } from '@/shared/utils';
 
@@ -44,7 +45,7 @@ function calculateViewportSafePosition(clientX: number, clientY: number) {
   return { x: Math.max(VIEWPORT_PADDING, safeX), y: Math.max(VIEWPORT_PADDING, safeY) };
 }
 
-/** Rendered by FileTreeNode to show the right-click actions available on one file or directory row. */
+/** Rendered by FileTreeNode to show touch and right-click actions available on one file or directory row. */
 export default function FileContextMenu({
   children,
   item,
@@ -73,12 +74,14 @@ export default function FileContextMenu({
   className?: string;
 }) {
   const { t } = useTranslation();
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [menuPosition, setMenuPosition] = useState({ x: 0, y: 0 });
+  // A row button opens a sheet in the visible viewport. Right-click stays at the pointer.
+  const [menuPosition, setMenuPosition] = useState<'sheet' | { x: number; y: number } | null>(null);
+  const isMenuOpen = menuPosition !== null;
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const closeContextMenu = useCallback(() => {
-    setIsMenuOpen(false);
+    setMenuPosition(null);
   }, []);
 
   const openContextMenuAtCursor = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
@@ -86,7 +89,6 @@ export default function FileContextMenu({
     event.stopPropagation();
 
     setMenuPosition(calculateViewportSafePosition(event.clientX, event.clientY));
-    setIsMenuOpen(true);
   }, []);
 
   const runMenuActionAndClose = useCallback((action?: () => void) => {
@@ -212,7 +214,7 @@ export default function FileContextMenu({
 
     const handleOutsideMouseDown = (event: MouseEvent) => {
       const menuElement = menuRef.current;
-      if (menuElement && !menuElement.contains(event.target as Node)) {
+      if (menuElement && !menuElement.contains(event.target as Node) && !triggerRef.current?.contains(event.target as Node)) {
         closeContextMenu();
       }
     };
@@ -220,9 +222,11 @@ export default function FileContextMenu({
     const handleEscapeKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         closeContextMenu();
+        triggerRef.current?.focus({ preventScroll: true });
       }
     };
 
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
     document.addEventListener('mousedown', handleOutsideMouseDown);
     document.addEventListener('keydown', handleEscapeKeyDown);
 
@@ -256,7 +260,7 @@ export default function FileContextMenu({
         const previousIndex = currentIndex > 0 ? currentIndex - 1 : menuItems.length - 1;
         menuItems[previousIndex]?.focus();
       } else if (event.key === 'Enter' || event.key === ' ') {
-        if (activeElement?.hasAttribute('role')) {
+        if (activeElement?.getAttribute('role') === 'menuitem' && menuRef.current?.contains(activeElement)) {
           event.preventDefault();
           activeElement.click();
         }
@@ -270,59 +274,86 @@ export default function FileContextMenu({
     };
   }, [isMenuOpen]);
 
+  const sheet = menuPosition === 'sheet';
+  const menu = menuPosition && (
+    <div
+      ref={menuRef}
+      role="menu"
+      aria-label={t('fileTree.context.menuLabel', 'File context menu')}
+      style={sheet ? undefined : { position: 'fixed', left: menuPosition.x, top: menuPosition.y, zIndex: 9999 }}
+      className={cn(
+        'min-w-[180px] overflow-y-auto overscroll-contain p-1',
+        sheet ? 'w-full max-w-sm max-h-full' : 'max-h-[calc(100dvh-20px)]',
+        'bg-popover border border-border rounded-lg shadow-lg',
+        'animate-in fade-in-0 zoom-in-95',
+        'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
+      )}
+    >
+      {sheet && <p className="truncate border-b px-3 py-2 text-sm font-medium">{item?.name}</p>}
+      {isLoading ? (
+        <div className="flex items-center justify-center py-4">
+          <RefreshCw className="h-4 w-4 animate-spin text-muted-foreground" />
+          <span className="ml-2 text-sm text-muted-foreground">{t('fileTree.context.loading', 'Loading...')}</span>
+        </div>
+      ) : (
+        menuActions.map((action) => (
+          <Fragment key={action.key}>
+            {action.showDividerBefore && <div className="mx-2 my-1 h-px bg-border" />}
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={action.isDisabled ? -1 : 0}
+              disabled={isLoading || action.isDisabled}
+              onClick={() => runMenuActionAndClose(action.onSelect)}
+              className={cn(
+                'w-full flex items-center gap-3 px-3 py-2 text-sm text-left rounded-md transition-colors',
+                'focus-visible:outline-none focus-visible:bg-accent',
+                sheet && 'min-h-11',
+                action.isDisabled
+                  ? 'opacity-50 cursor-not-allowed'
+                  : action.isDanger
+                  ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950'
+                  : 'hover:bg-accent',
+                isLoading && 'pointer-events-none',
+              )}
+            >
+              {action.icon && <action.icon className="h-4 w-4 flex-shrink-0" />}
+              <span className="flex-1">{action.label}</span>
+              {action.shortcut && <span className="font-mono text-xs text-muted-foreground">{action.shortcut}</span>}
+            </button>
+          </Fragment>
+        ))
+      )}
+    </div>
+  );
+
   return (
     <>
-      <div onContextMenu={openContextMenuAtCursor} className={cn('contents', className)}>
+      <div onContextMenu={openContextMenuAtCursor} className={cn('flex min-w-0 items-center', className)}>
         {children}
+        {item && (
+          <button
+            ref={triggerRef}
+            type="button"
+            disabled={isLoading}
+            aria-haspopup="menu"
+            aria-expanded={isMenuOpen}
+            aria-label={t('fileTree.context.actions', 'Actions for {{name}}', { name: item.name })}
+            onClick={() => setMenuPosition(isMenuOpen ? null : 'sheet')}
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent md:h-7 md:w-8 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          >
+            <MoreHorizontal className="h-5 w-5" />
+          </button>
+        )}
       </div>
-
-      {isMenuOpen && (
+      {menu && createPortal(sheet ? (
         <div
-          ref={menuRef}
-          role="menu"
-          aria-label={t('fileTree.context.menuLabel', 'File context menu')}
-          style={{ position: 'fixed', left: menuPosition.x, top: menuPosition.y, zIndex: 9999 }}
-          className={cn(
-            'min-w-[180px] py-1 px-1',
-            'bg-popover border border-border rounded-lg shadow-lg',
-            'animate-in fade-in-0 zoom-in-95',
-            'data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95',
-          )}
+          className="workspace-viewport fixed z-[9999] flex items-end justify-center bg-black/30 p-2 sm:items-center"
+          onClick={event => { if (event.target === event.currentTarget) closeContextMenu(); }}
         >
-          {isLoading ? (
-            <div className="flex items-center justify-center py-4">
-              <RefreshCw className="h-4 w-4 animate-spin text-muted-foreground" />
-              <span className="ml-2 text-sm text-muted-foreground">{t('fileTree.context.loading', 'Loading...')}</span>
-            </div>
-          ) : (
-            menuActions.map((action) => (
-              <Fragment key={action.key}>
-                {action.showDividerBefore && <div className="mx-2 my-1 h-px bg-border" />}
-                <button
-                  role="menuitem"
-                  tabIndex={action.isDisabled ? -1 : 0}
-                  disabled={isLoading || action.isDisabled}
-                  onClick={() => runMenuActionAndClose(action.onSelect)}
-                  className={cn(
-                    'w-full flex items-center gap-3 px-3 py-2 text-sm text-left rounded-md transition-colors',
-                    'focus:outline-none focus:bg-accent',
-                    action.isDisabled
-                      ? 'opacity-50 cursor-not-allowed'
-                      : action.isDanger
-                      ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950'
-                      : 'hover:bg-accent',
-                    isLoading && 'pointer-events-none',
-                  )}
-                >
-                  {action.icon && <action.icon className="h-4 w-4 flex-shrink-0" />}
-                  <span className="flex-1">{action.label}</span>
-                  {action.shortcut && <span className="font-mono text-xs text-muted-foreground">{action.shortcut}</span>}
-                </button>
-              </Fragment>
-            ))
-          )}
+          {menu}
         </div>
-      )}
+      ) : menu, document.body)}
     </>
   );
 }

@@ -14,7 +14,7 @@ import { useFileTreeUpload } from '@/modules/file-tree/hooks/useFileTreeUpload';
 import type { DirectoryRevealRequest, FileTreeImageSelection, FileTreeNode,Project } from '@/shared/types';
 import { formatFileSize, formatRelativeTime, isImageFile } from '@/modules/file-tree/utils/fileTreeUtils';
 import { directoryRevealPaths } from '@/modules/file-tree/utils/revealDirectory';
-import { ScrollArea, Input } from '@/shared/ui';
+import { Dialog, DialogContent, ScrollArea, Input } from '@/shared/ui';
 import FileTreeBody from '@/modules/file-tree/FileTreeBody';
 import FileTreeDetailedColumns from '@/modules/file-tree/FileTreeDetailedColumns';
 import FileTreeHeader from '@/modules/file-tree/FileTreeHeader';
@@ -304,19 +304,23 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
 
       {/* Delete Confirmation Dialog */}
       {operations.deleteConfirmation.isOpen && operations.deleteConfirmation.item && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50">
-          <div className="mx-4 max-w-sm rounded-lg border border-border bg-background p-4 shadow-lg">
+        <Dialog open onOpenChange={open => { if (!open && !operationLoading) operations.handleCancelDelete(); }}>
+          <DialogContent
+            aria-labelledby="file-tree-delete-title"
+            wrapperClassName="z-[9999]"
+            className="max-h-[85dvh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto p-4"
+          >
             <div className="mb-4 flex items-center gap-3">
               <div className="rounded-full bg-red-100 p-2 dark:bg-red-900/30">
                 <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-400" />
               </div>
-              <div>
-                <h3 className="font-medium text-foreground">
+              <div className="min-w-0">
+                <h3 id="file-tree-delete-title" className="font-medium text-foreground">
                   {t('fileTree.delete.title', 'Delete {{type}}', {
                     type: operations.deleteConfirmation.item.type === 'directory' ? 'Folder' : 'File'
                   })}
                 </h3>
-                <p className="text-sm text-muted-foreground">
+                <p className="break-all text-sm text-muted-foreground">
                   {operations.deleteConfirmation.item.name}
                 </p>
               </div>
@@ -326,29 +330,32 @@ export default function FileTree({ selectedProject, onFileOpen, revealDirectory 
                 ? t('fileTree.delete.folderWarning', 'This folder and all its contents will be permanently deleted.')
                 : t('fileTree.delete.fileWarning', 'This file will be permanently deleted.')}
             </p>
+            {toast?.type === 'error' && (
+              <p role="alert" className="mb-3 break-words text-sm text-red-600 dark:text-red-400">{toast.message}</p>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 onClick={operations.handleCancelDelete}
                 disabled={operationLoading}
-                className="rounded-md px-3 py-1.5 text-sm transition-colors hover:bg-accent"
+                className="min-h-11 rounded-md px-4 py-1.5 text-sm transition-colors hover:bg-accent"
               >
-                {t('common.cancel', 'Cancel')}
+                {t('buttons.cancel', 'Cancel')}
               </button>
               <button
                 onClick={operations.handleConfirmDelete}
                 disabled={operationLoading}
-                className="flex items-center gap-2 rounded-md bg-red-600 px-3 py-1.5 text-sm text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+                className="flex min-h-11 items-center gap-2 rounded-md bg-red-600 px-4 py-1.5 text-sm text-white transition-colors hover:bg-red-700 disabled:opacity-50"
               >
                 {operationLoading && <Loader2 className="h-4 w-4 animate-spin" />}
                 {t('fileTree.delete.confirm', 'Delete')}
               </button>
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {/* Toast Notification */}
-      {toast && (
+      {toast && !operations.deleteConfirmation.isOpen && (
         <div
           className={cn(
             'fixed bottom-4 right-4 z-[9999] px-4 py-2 rounded-lg shadow-lg flex items-center gap-2 animate-in slide-in-from-bottom-2',

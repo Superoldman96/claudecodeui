@@ -122,7 +122,7 @@ export default function FileTreeNode({
       : 'group flex items-center gap-1.5 py-[3px] pr-2 cursor-pointer rounded-sm hover:bg-accent/60 transition-colors duration-100',
     isDirectory && isOpen && 'border-l-2 border-primary/30',
     (isDirectory && !isOpen) || !isDirectory ? 'border-l-2 border-transparent' : '',
-    'relative',
+    'relative min-w-0 flex-1',
     isDropTarget && 'bg-blue-500/10 ring-1 ring-inset ring-blue-500/40',
   );
 
@@ -167,7 +167,7 @@ export default function FileTreeNode({
       title={t('fileTree.uploadToFolder', 'Upload files to "{{folder}}"', { folder: item.name })}
       aria-label={t('fileTree.uploadToFolder', 'Upload files to "{{folder}}"', { folder: item.name })}
       className={cn(
-        'absolute right-1 top-1/2 -translate-y-1/2 rounded p-1',
+        'absolute right-1 top-1/2 -translate-y-1/2 rounded p-1 [@media(pointer:coarse)]:hidden',
         'bg-background/80 text-muted-foreground opacity-0 transition-opacity',
         'group-hover:opacity-100 focus-visible:opacity-100 hover:bg-accent hover:text-foreground',
       )}
@@ -228,6 +228,7 @@ export default function FileTreeNode({
       {hasContextMenu ? (
         <FileContextMenu
           item={item}
+          isLoading={operationLoading}
           onRename={onRename}
           onDelete={onDelete}
           onNewFile={onNewFile}
