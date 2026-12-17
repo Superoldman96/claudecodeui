@@ -85,6 +85,7 @@ describe('shell socket error frames', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -133,5 +134,46 @@ describe('shell socket error frames', () => {
     });
 
     expect(write).toHaveBeenCalledWith('hello');
+  });
+
+  it('presents split synchronized updates atomically and preserves surrounding output', () => {
+    vi.useFakeTimers();
+    const { write, socket } = renderConnection();
+    const output = (data: string) => socket.onmessage?.({ data: JSON.stringify({ type: 'output', data }) });
+    const start = '\x1b[?2026h';
+    const end = '\x1b[?2026l';
+    output('before' + start.slice(0, 4));
+    output(start.slice(4) + '\x1b[2J');
+    output('畫面' + end.slice(0, 2));
+    expect(write.mock.calls.flat()).toEqual(['before']);
+    output(end.slice(2) + start + 'next' + end + 'after' + start + 'third');
+    expect(write.mock.calls.flat()).toEqual(['before', `${start}\x1b[2J畫面${end}${start}next${end}after`]);
+    output(end);
+    vi.advanceTimersByTime(150);
+    expect(write).toHaveBeenLastCalledWith(`${start}third${end}`);
+    expect(write).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds unterminated frames, flushes before errors and drops pending data on disconnect', () => {
+    vi.useFakeTimers();
+    const { write, view, socket } = renderConnection();
+    const start = '\x1b[?2026h';
+    const output = (data: string) => socket.onmessage?.({ data: JSON.stringify({ type: 'output', data }) });
+    output(start + 'partial');
+    vi.advanceTimersByTime(70);
+    output(' more');
+    vi.advanceTimersByTime(35);
+    expect(write).toHaveBeenLastCalledWith(start + 'partial more');
+    const large = start + 'x'.repeat(256 * 1024);
+    output(large);
+    expect(write).toHaveBeenLastCalledWith(large);
+    output(start + 'early');
+    socket.onmessage?.({ data: JSON.stringify({ type: 'error', message: 'problem' }) });
+    expect(write.mock.calls[2][0]).toBe(start + 'early');
+    expect(write.mock.calls[3][0]).toContain('problem');
+    output(start + 'stale');
+    act(() => view.result.current.disconnectFromShell());
+    vi.advanceTimersByTime(150);
+    expect(write).toHaveBeenCalledTimes(4);
   });
 });

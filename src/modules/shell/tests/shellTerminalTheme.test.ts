@@ -89,6 +89,8 @@ vi.mock('@/modules/shell/utils/socket', async (importOriginal) => ({
 
 // jsdom ships no ResizeObserver, and the terminal hook observes its container.
 class ResizeObserverStub {
+  static resize: () => void;
+  constructor(resize: () => void) { ResizeObserverStub.resize = resize; }
   observe() {}
   unobserve() {}
   disconnect() {}
@@ -440,4 +442,29 @@ test('a late close from a replaced socket cannot erase the new session', () => {
   connectShell(current);
   act(() => old?.onclose?.());
   assert.equal(current().runtime.isConnected, true);
+});
+
+test('keyboard resize noise does not repaint the entire shell, a brief hide restores it once', () => {
+  vi.useFakeTimers();
+  const view = renderShellTerminal();
+  const terminal = terminals[0];
+  let height = 500;
+  Object.defineProperties(view.container, { clientWidth: { value: 390 }, clientHeight: { get: () => height } });
+  ResizeObserverStub.resize();
+  vi.advanceTimersByTime(100);
+  terminal.refresh.mockClear();
+  terminal._core.viewport.syncScrollArea.mockClear();
+  for (height of [501, 502, 500]) {
+    ResizeObserverStub.resize();
+    vi.advanceTimersByTime(100);
+  }
+  assert.equal(terminal.refresh.mock.calls.length, 0);
+  height = 0;
+  ResizeObserverStub.resize();
+  height = 500;
+  ResizeObserverStub.resize();
+  vi.advanceTimersByTime(100);
+  assert.deepEqual(terminal.refresh.mock.calls, [[0, 23]]);
+  assert.deepEqual(terminal._core.viewport.syncScrollArea.mock.calls, [[true]]);
+  view.unmount();
 });

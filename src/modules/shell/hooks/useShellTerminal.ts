@@ -260,8 +260,13 @@ export function useShellTerminal({
       }
     }
 
+    let needsRestore = false;
+    const hidden = () => document.hidden || !terminalContainer.clientWidth || !terminalContainer.clientHeight;
     const fitVisibleTerminal = () => {
-      if (document.hidden || !terminalContainer.clientWidth || !terminalContainer.clientHeight) return;
+      if (hidden()) {
+        needsRestore = true;
+        return;
+      }
       const { cols, rows } = nextTerminal;
       nextFitAddon.fit();
       if (cols !== nextTerminal.cols || rows !== nextTerminal.rows) {
@@ -269,13 +274,24 @@ export function useShellTerminal({
           type: 'resize', cols: nextTerminal.cols, rows: nextTerminal.rows,
         });
       }
-      // A restored view may need a full repaint even when its grid did not change.
-      repaintTerminal(nextTerminal);
+      // FitAddon already redraws a changed grid. Only a restored pane needs an
+      // extra scroll-area sync, including when its old grid still fits exactly.
+      if (needsRestore) repaintTerminal(nextTerminal);
+      needsRestore = false;
     };
     let fitTimer: number | undefined;
     const scheduleFit = () => {
       window.clearTimeout(fitTimer);
+      // Record a short hide even if the pane is back before the debounce expires.
+      if (hidden()) {
+        needsRestore = true;
+        return;
+      }
       fitTimer = window.setTimeout(fitVisibleTerminal, TERMINAL_RESIZE_DELAY_MS);
+    };
+    const restore = () => {
+      needsRestore = true;
+      scheduleFit();
     };
     fitVisibleTerminal();
     mobileSelectionRef.current = installMobileTerminalSelection(
@@ -362,15 +378,15 @@ export function useShellTerminal({
 
     const resizeObserver = new ResizeObserver(scheduleFit);
     resizeObserver.observe(terminalContainer);
-    document.addEventListener('visibilitychange', scheduleFit);
-    window.addEventListener('pageshow', scheduleFit);
+    document.addEventListener('visibilitychange', restore);
+    window.addEventListener('pageshow', restore);
     window.visualViewport?.addEventListener('resize', scheduleFit);
 
     return () => {
       terminalContainer.removeEventListener('copy', handleTerminalCopy);
       resizeObserver.disconnect();
-      document.removeEventListener('visibilitychange', scheduleFit);
-      window.removeEventListener('pageshow', scheduleFit);
+      document.removeEventListener('visibilitychange', restore);
+      window.removeEventListener('pageshow', restore);
       window.visualViewport?.removeEventListener('resize', scheduleFit);
       window.clearTimeout(fitTimer);
       dataSubscription.dispose();

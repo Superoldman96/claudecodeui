@@ -12,6 +12,45 @@ const ANSI_ESCAPE_REGEX =
   /(?:\u001B\[[0-?]*[ -/]*[@-~]|\u009B[0-?]*[ -/]*[@-~]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)|\u009D[^\u0007\u009C]*(?:\u0007|\u009C)|\u001B[PX^_][^\u001B]*\u001B\\|[\u0090\u0098\u009E\u009F][^\u009C]*\u009C|\u001B[@-Z\\-_])/g;
 const PROCESS_EXIT_REGEX = /Process exited with code (\d+)/;
 
+const SYNC_START = '\x1b[?2026h';
+const SYNC_END = '\x1b[?2026l';
+
+// xterm 5.5 paints between writes even inside a synchronized update. Hold only
+// the unfinished frame (or a split start marker), preserving the exact PTY bytes.
+function createFrameWriter(write: (data: string) => void) {
+  let pending = '';
+  let timer: number | undefined;
+  const reset = () => {
+    window.clearTimeout(timer);
+    timer = undefined;
+    pending = '';
+  };
+  const flush = () => {
+    if (pending) write(pending);
+    reset();
+  };
+  function push(data: string) {
+    const text = pending + data;
+    const start = text.lastIndexOf(SYNC_START);
+    let boundary = text.length;
+    if (start > text.lastIndexOf(SYNC_END)) {
+      boundary = start;
+    } else {
+      const escape = text.lastIndexOf('\x1b');
+      if (escape >= 0 && SYNC_START.startsWith(text.slice(escape))) boundary = escape;
+    }
+    if (boundary) {
+      write(text.slice(0, boundary));
+      reset();
+    }
+    pending = text.slice(boundary);
+    // Never block a shell indefinitely on a missing terminator, even under continuous output.
+    if (pending.length >= 256 * 1024) flush();
+    else if (pending) timer ??= window.setTimeout(flush, 100);
+  }
+  return { push, flush, reset };
+}
+
 type UseShellConnectionOptions = {
   wsRef: MutableRefObject<WebSocket | null>;
   terminalRef: MutableRefObject<Terminal | null>;
@@ -66,6 +105,10 @@ export function useShellConnection({
   const forceRestartOnInitRef = useRef(false);
   const suppressAutoConnectRef = useRef(false);
 
+  // Cancel an unfinished redraw when the connection is replaced or the hook unmounts.
+  const frameWriterRef = useRef<ReturnType<typeof createFrameWriter> | null>(null);
+  useEffect(() => () => frameWriterRef.current?.reset(), []);
+
   const handleProcessCompletion = useCallback(
     (output: string) => {
       if (!isPlainShellRef.current || !onProcessCompleteRef.current) {
@@ -93,7 +136,7 @@ export function useShellConnection({
   );
 
   const handleSocketMessage = useCallback(
-    (rawPayload: string) => {
+    (rawPayload: string, frames: ReturnType<typeof createFrameWriter>) => {
       const message = parseShellMessage(rawPayload);
       if (!message) {
         console.error('[Shell] Error handling WebSocket message:', rawPayload);
@@ -103,12 +146,12 @@ export function useShellConnection({
       if (message.type === 'output') {
         const output = typeof message.data === 'string' ? message.data : '';
         handleProcessCompletion(output);
-        terminalRef.current?.write(output);
-        onOutputRef?.current?.();
+        frames.push(output);
         return;
       }
 
       if (message.type === 'error') {
+        frames.flush();
         // The server sends this instead of spawning a PTY, then keeps the
         // socket open — so without writing it out the terminal just stays
         // blank forever under a green "connected" dot. Deliberately not
@@ -126,7 +169,7 @@ export function useShellConnection({
         setClaudeLaunchColorScheme(colorScheme === 'light' || colorScheme === 'dark' ? colorScheme : null);
       }
     },
-    [handleProcessCompletion, onOutputRef, terminalRef],
+    [handleProcessCompletion, terminalRef],
   );
 
   const connectWebSocket = useCallback(
@@ -147,6 +190,14 @@ export function useShellConnection({
 
         const socket = new WebSocket(wsUrl);
         wsRef.current = socket;
+        frameWriterRef.current?.reset();
+        const terminal = terminalRef.current;
+        const frames = createFrameWriter(data => {
+          if (wsRef.current !== socket || terminalRef.current !== terminal) return;
+          terminal?.write(data);
+          onOutputRef?.current?.();
+        });
+        frameWriterRef.current = frames;
 
         socket.onopen = () => {
           if (wsRef.current !== socket) return;
@@ -192,10 +243,11 @@ export function useShellConnection({
         socket.onmessage = (event) => {
           if (wsRef.current !== socket) return;
           const rawPayload = typeof event.data === 'string' ? event.data : String(event.data ?? '');
-          handleSocketMessage(rawPayload);
+          handleSocketMessage(rawPayload, frames);
         };
 
         socket.onclose = () => {
+          frames.reset();
           if (wsRef.current !== socket) return;
           setIsConnected(false);
           setIsConnecting(false);
@@ -205,6 +257,7 @@ export function useShellConnection({
         };
 
         socket.onerror = () => {
+          frames.reset();
           if (wsRef.current !== socket) return;
           setIsConnected(false);
           setIsConnecting(false);
@@ -227,6 +280,7 @@ export function useShellConnection({
       isConnecting,
       isDarkModeRef,
       isPlainShellRef,
+      onOutputRef,
       selectedProjectRef,
       selectedSessionRef,
       terminalRef,
@@ -251,6 +305,7 @@ export function useShellConnection({
       suppressAutoConnectRef.current = true;
     }
 
+    frameWriterRef.current?.reset();
     closeSocket();
     clearTerminalScreen();
     setIsConnected(false);
