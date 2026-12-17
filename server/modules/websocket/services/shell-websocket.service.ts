@@ -20,6 +20,7 @@ type ShellIncomingMessage = {
   initialCommand?: string;
   isPlainShell?: boolean;
   forceRestart?: boolean;
+  preferScrollback?: boolean;
   bypassPermissions?: boolean;
   colorScheme?: string;
 };
@@ -251,6 +252,9 @@ function buildShellCommand(
       // PowerShell runs a quoted program only through the call operator.
       codex = `& ${codex}`;
     }
+    // Touch scrolling needs a normal terminal buffer. In the alternate
+    // buffer xterm turns swipes into arrow keys that can recall old commands.
+    if (readBoolean(message.preferScrollback)) codex += ' --no-alt-screen';
     if (resumeSessionId) {
       if (os.platform() === 'win32') {
         return otherProgram(`${codex} resume "${resumeSessionId}"; if ($LASTEXITCODE -ne 0) { ${codex} }`);

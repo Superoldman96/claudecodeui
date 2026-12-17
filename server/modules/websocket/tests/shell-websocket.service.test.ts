@@ -919,3 +919,15 @@ test('reattaching cancels the cleanup and replays what the pty printed meanwhile
   shell.tick(1);
   assert.equal(shell.pty.killed, true);
 });
+
+test('mobile Codex requests inline scrollback on fresh, resume and fallback launches', () => {
+  const { calls, dependencies } = spawnRecorder('thread-1');
+  launch(dependencies, { provider: 'codex', preferScrollback: true });
+  launch(dependencies, { provider: 'codex', hasSession: true, preferScrollback: true });
+  launch(dependencies, { provider: 'codex' });
+  launch(dependencies, { provider: 'plain-shell', initialCommand: 'echo hello', preferScrollback: true });
+  assert.equal(calls[0].command, 'codex --no-alt-screen');
+  assert.match(calls[1].command, /^codex --no-alt-screen resume "thread-1".*codex --no-alt-screen/);
+  assert.equal(calls[2].command, 'codex');
+  assert.equal(calls[3].command, 'echo hello');
+});

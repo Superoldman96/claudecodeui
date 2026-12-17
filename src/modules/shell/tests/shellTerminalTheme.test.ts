@@ -263,6 +263,7 @@ test('every ANSI colour of the light palette stays readable on its background', 
 
 test('the shell init message tells the server which colour scheme the terminal is in', () => {
   vi.useFakeTimers();
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
   const isDarkModeRef = ref(false);
 
   const view = renderHook(() =>
@@ -295,6 +296,7 @@ test('the shell init message tells the server which colour scheme the terminal i
   const initFrame = JSON.parse(FakeSocket.last?.sent[0] ?? '{}') as Record<string, unknown>;
   assert.equal(initFrame.type, 'init');
   assert.equal(initFrame.colorScheme, 'light');
+  assert.equal(initFrame.preferScrollback, true);
 });
 
 type ShellRuntimeView = {

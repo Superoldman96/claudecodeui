@@ -273,6 +273,9 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
 
   private onTerminalTouchStart = (event: TouchEvent): void => {
     this.cancelInertia();
+    // WebKit can interrupt a pinch when the PWA is suspended without
+    // delivering touchend. A fresh single finger must start a new gesture.
+    if (this.isPinching && event.touches.length === 1) this.endPinchZoom();
     this.resetScrollTracking();
 
     if (event.touches.length === 2) {
@@ -712,13 +715,16 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
   }
 
   private usesApplicationScroll(): boolean {
-    return (
-      this.terminal.buffer.active.type === 'alternate' ||
-      this.terminal.modes.mouseTrackingMode !== 'none'
-    );
+    // Some inline TUIs enable mouse reporting for clicks. When there is
+    // history, a finger drag belongs to the reader even in that mode.
+    const buffer = this.terminal.buffer.active;
+    return buffer.type === 'alternate' ||
+      (buffer.baseY === 0 && this.terminal.modes.mouseTrackingMode !== 'none');
   }
 
   private scrollPixels(delta: number, touch?: TouchCoords): void {
+    // The pane can still be measuring when a gesture starts after a tab switch.
+    if (!this.cellDimensions.height) this.updateCellDimensions();
     const height = this.cellDimensions.height;
     if (!height) return;
     this.scrollRemainder += delta;

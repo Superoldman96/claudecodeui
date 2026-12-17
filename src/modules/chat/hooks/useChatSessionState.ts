@@ -547,8 +547,15 @@ export function useChatSessionState({
     const container = scrollContainerRef.current;
     if (!container) return;
 
-    const nearBottom = isNearBottom();
-    setIsUserScrolledUp(!nearBottom);
+    // A short drag away from the bottom must beat the next streaming tick,
+    // even inside the usual 50px auto-follow threshold. Stay detached until
+    // the reader reaches the end again. Ignore sub-pixel rounding on iOS.
+    const distance = container.scrollHeight - container.clientHeight - container.scrollTop;
+    const movingUp = container.scrollTop < scrollPositionRef.current.top;
+    const readingHistory = distance > 2 && (movingUp || isUserScrolledUpRef.current || !isNearBottom());
+    isUserScrolledUpRef.current = readingHistory;
+    if (readingHistory) pendingInitialScrollRef.current = false;
+    setIsUserScrolledUp(readingHistory);
     scrollPositionRef.current = {
       height: container.scrollHeight,
       top: container.scrollTop,
@@ -838,7 +845,7 @@ export function useChatSessionState({
 
           if (shouldStickToBottom) {
             setTimeout(() => {
-              if (!isUserScrolledUpRef.current) {
+              if (isActiveRef.current && activeSessionIdRef.current === selectedSession.id && !isUserScrolledUpRef.current) {
                 scrollToBottom();
               }
             }, 200);
@@ -1054,11 +1061,10 @@ export function useChatSessionState({
     if (searchScrollActiveRef.current) return;
 
     if (!isUserScrolledUp) {
-      setTimeout(() => {
-        if (!isUserScrolledUpRef.current) {
-          scrollToBottom();
-        }
+      const timer = setTimeout(() => {
+        if (isActiveRef.current && !isUserScrolledUpRef.current) scrollToBottom();
       }, 50);
+      return () => clearTimeout(timer);
     }
   }, [chatMessages.length, isActive, isLoadingMoreMessages, isUserScrolledUp, scrollToBottom]);
 

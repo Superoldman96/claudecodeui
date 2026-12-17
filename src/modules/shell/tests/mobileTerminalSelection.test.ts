@@ -110,3 +110,31 @@ test('long press on a wide continuation cell selects the whole Chinese word and 
   expect(terminal.scrollLines).toHaveBeenCalledWith(-2);
   manager.dispose();
 });
+
+test('inline TUIs with mouse reporting still scroll through terminal history locally', () => {
+  const { touch, manager, terminal } = setupTerminal();
+  terminal.modes.mouseTrackingMode = 'any';
+  const wheel = vi.fn();
+  terminal.element.addEventListener('wheel', wheel);
+  touch('touchstart', 100);
+  touch('touchmove', 160);
+  touch('touchend');
+  expect(terminal.scrollLines).toHaveBeenCalledWith(-3);
+  expect(wheel).not.toHaveBeenCalled();
+  terminal.buffer.active.baseY = 0;
+  touch('touchstart', 100);
+  touch('touchmove', 140);
+  expect(wheel).toHaveBeenCalledTimes(2);
+  manager.dispose();
+});
+
+test('a pane that finishes layout during a gesture can scroll immediately', () => {
+  const { touch, manager, terminal } = setupTerminal();
+  const measure = terminal.element.getBoundingClientRect;
+  terminal.element.getBoundingClientRect = () => new DOMRect();
+  touch('touchstart', 100);
+  terminal.element.getBoundingClientRect = measure;
+  touch('touchmove', 160);
+  expect(terminal.scrollLines).toHaveBeenCalledWith(-3);
+  manager.dispose();
+});

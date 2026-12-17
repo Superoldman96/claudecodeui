@@ -134,6 +134,26 @@ afterEach(() => {
 });
 
 describe('deferred scroll-to-bottom', () => {
+  it('respects a small drag during initial layout and resumes following at the bottom', async () => {
+    const messages = new Map([[SESSION_A, [buildMessage(0, '2026-01-01T00:00:00.000Z')]]]);
+    const session = { id: SESSION_A } as ProjectSession;
+    const { result, rerender } = await renderChatSessionState({ session, store: createStore(messages) });
+    const { element, writes } = createContainer(5000, 500);
+    (result.current.scrollContainerRef as { current: HTMLDivElement | null }).current = element;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => setTimeout(() => callback(0), 16));
+    messages.set(SESSION_A, [...messages.get(SESSION_A)!, buildMessage(1, '2026-01-01T00:00:01.000Z')]);
+    rerender({ session });
+    element.scrollTop = 4480;
+    act(() => { void result.current.handleScroll(); });
+    expect(result.current.isUserScrolledUp).toBe(true);
+    writes.length = 0;
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(writes).toEqual([]);
+    element.scrollTop = 4500;
+    act(() => { void result.current.handleScroll(); });
+    expect(result.current.isUserScrolledUp).toBe(false);
+  });
+
   it('does not yank the view back down when the user scrolls up inside the delay', async () => {
     const messages = new Map<string, NormalizedMessage[]>([
       [SESSION_A, [buildMessage(0, '2026-01-01T00:00:00.000Z')]],
