@@ -1792,6 +1792,8 @@ export function useChatComposerState({
       const newValue = event.target.value;
       const cursorPos = event.target.selectionStart;
 
+      // A tab or route change may unmount this composer in the same event turn.
+      if (draftScopeRef.current) writeDraftText(draftScopeRef.current, newValue);
       setInput(newValue);
       inputValueRef.current = newValue;
       setCursorPosition(cursorPos);

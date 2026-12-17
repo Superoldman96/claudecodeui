@@ -21,6 +21,7 @@ const clearedScopes: string[] = [];
 let serverDrafts: unknown[] = [];
 let draftsRequestFailed = false;
 // Lets a test hold the drafts response, to land it after a later queue change.
+let saveGate: Promise<void> | null = null;
 let draftsResponseGate: Promise<void> | null = null;
 // What the server answers to an append; by default it queues the message alone.
 let appendResponse: ((queuedMessage: unknown) => Response) | null = null;
@@ -48,6 +49,7 @@ vi.mock('@/shared/api', async (importOriginal) => ({
       },
       saveDraft: async (scope: string, draft: { text: string; queuedMessage?: unknown }) => {
         savedDrafts.push({ scope, ...draft });
+        await saveGate;
         return new Response('{}', { status: 200 });
       },
       appendQueuedMessage: async (scope: string, queuedMessage: unknown) => {
@@ -77,6 +79,7 @@ beforeEach(() => {
   clearedScopes.length = 0;
   serverDrafts = [];
   draftsRequestFailed = false;
+  saveGate = null;
   draftsResponseGate = null;
   appendResponse = null;
   appendResponseGate = null;
@@ -400,4 +403,45 @@ test('reset clears the drafts so the next user does not see them', async () => {
 
   assert.equal(store.readDraftText('session-a'), '');
   assert.equal(localStorage.getItem('chat-drafts'), null);
+});
+
+test('a reload before the debounce retains unsaved text and retries after hydration', async () => {
+  const first = await loadStore();
+  first.writeDraftText('a', '輸入的一半， ');
+  vi.clearAllTimers();
+  const second = await loadStore();
+  await second.hydrateChatDrafts();
+  assert.equal(second.readDraftText('a'), '輸入的一半， ');
+  await vi.advanceTimersByTimeAsync(1100);
+  assert.deepEqual(savedDrafts, [{ scope: 'a', text: '輸入的一半， ' }]);
+  await second.hydrateChatDrafts();
+  assert.equal(second.readDraftText('a'), '', 'subsequent remote edits still win after acknowledgment');
+});
+
+test('a stale snapshot cannot overwrite an edit acknowledged during hydration', async () => {
+  const store = await loadStore();
+  let release!: () => void;
+  draftsResponseGate = new Promise((resolve) => { release = resolve; });
+  const snapshot = store.hydrateChatDrafts();
+  store.writeDraftText('a', '新草稿');
+  await vi.advanceTimersByTimeAsync(1100);
+  release();
+  await snapshot;
+  assert.equal(store.readDraftText('a'), '新草稿');
+});
+
+test('while saving, preserve text through hydration and serialize a later clear', async () => {
+  const store = await loadStore();
+  let release!: () => void;
+  saveGate = new Promise((resolve) => { release = resolve; });
+  store.writeDraftText('a', '未完成');
+  await vi.advanceTimersByTimeAsync(1100);
+  await store.hydrateChatDrafts();
+  assert.equal(store.readDraftText('a'), '未完成');
+  store.writeDraftText('a', '');
+  await vi.advanceTimersByTimeAsync(1100);
+  assert.equal(savedDrafts.length, 1);
+  release();
+  await vi.advanceTimersByTimeAsync(10);
+  assert.deepEqual(savedDrafts.map(({ text }) => text), ['未完成', '']);
 });
