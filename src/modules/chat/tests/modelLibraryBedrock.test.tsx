@@ -51,8 +51,9 @@ test('the model library names the Bedrock Region and the listing time, and refre
   );
 
   assert.equal(isShown('Amazon Bedrock, us-east-1'), true);
-  // The time is shown in the browser's own locale and zone.
-  assert.equal(isShown(`Listed ${new Date('2026-12-03T00:00:00.000Z').toLocaleString()}`), true);
+  // Preserve locale-specific spacing (e.g. zh-HK's thin space) on both sides.
+  const listedAt = new Date('2026-12-03T00:00:00.000Z').toLocaleString();
+  assert.ok(screen.getByText(`Listed ${listedAt}`, { collapseWhitespace: false }));
   assert.equal(isShown('Listed from Amazon Bedrock and read-only'), true);
   assert.equal(isShown('Maintained by CloudCLI and read-only'), false);
 
