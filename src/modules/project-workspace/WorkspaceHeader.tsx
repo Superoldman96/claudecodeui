@@ -113,7 +113,7 @@ export default function WorkspaceHeader({
         <div className="-mx-3 min-w-0 sm:mx-0 sm:flex-1">
           <div className="relative ml-auto w-fit max-w-full">
             {canScrollLeft && (
-              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-background via-background/90 to-transparent" />
+              <div className="pointer-events-none absolute inset-y-0 left-0 z-10 hidden w-12 sm:block [@media(pointer:coarse)]:hidden bg-gradient-to-r from-background via-background/90 to-transparent" />
             )}
             <div
               ref={scrollRef}
@@ -131,7 +131,7 @@ export default function WorkspaceHeader({
               />
             </div>
             {canScrollRight && (
-              <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-background via-background/90 to-transparent" />
+              <div className="pointer-events-none absolute inset-y-0 right-0 z-10 hidden w-12 sm:block [@media(pointer:coarse)]:hidden bg-gradient-to-l from-background via-background/90 to-transparent" />
             )}
 
             {canScrollLeft && (

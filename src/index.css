@@ -148,6 +148,12 @@
     overscroll-behavior-y: contain;
   }
   
+  /* Paint behind the fixed workspace and the iPhone safe area, including
+     during the first frame of a keyboard or theme change. */
+  html, #root {
+    background-color: hsl(var(--background));
+  }
+
   /* Root element with safe area padding for PWA */
   #root {
     min-height: 100vh;
