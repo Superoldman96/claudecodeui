@@ -30,6 +30,7 @@ type FakeTerminal = {
     minimumContrastRatio?: number;
   };
   disposed: boolean;
+  refresh: ReturnType<typeof vi.fn>;
 };
 
 const { terminals } = vi.hoisted(() => ({ terminals: [] as FakeTerminal[] }));
@@ -60,7 +61,7 @@ vi.mock('@xterm/xterm', () => ({
     }
     clear() {}
     write() {}
-    refresh() {}
+    refresh = vi.fn();
     dispose() {
       this.disposed = true;
     }
@@ -73,7 +74,7 @@ vi.mock('@xterm/addon-fit', () => ({
 }));
 vi.mock('@xterm/addon-clipboard', () => ({ ClipboardAddon: class {} }));
 vi.mock('@xterm/addon-web-links', () => ({ WebLinksAddon: class {} }));
-vi.mock('@xterm/addon-webgl', () => ({ WebglAddon: class {} }));
+vi.mock('@xterm/addon-webgl', () => ({ WebglAddon: class { onContextLoss() {} } }));
 vi.mock('@/modules/shell/utils/mobileTerminalSelection', () => ({
   installMobileTerminalSelection: () => ({ dispose() {} }),
 }));
@@ -158,7 +159,7 @@ function renderShellTerminal() {
     { wrapper },
   );
 
-  return { ...view, closeSocket };
+  return { ...view, closeSocket, container };
 }
 
 function relativeLuminance(hex: string): number {
@@ -405,4 +406,33 @@ test('shells that are not a themed Claude launch never ask for a restart', () =>
 
   reportLaunchTheme('sepia');
   assert.equal(current().runtime.isClaudeThemeOutdated, false, 'an unknown value is ignored');
+});
+
+test('a hidden shell skips fits and repaints on page restore even at the same size', () => {
+  vi.useFakeTimers();
+  const view = renderShellTerminal();
+  const terminal = terminals[0];
+  window.dispatchEvent(new Event('pageshow'));
+  vi.advanceTimersByTime(100);
+  assert.equal(terminal.refresh.mock.calls.length, 0);
+  Object.defineProperties(view.container, { clientWidth: { value: 390 }, clientHeight: { value: 500 } });
+  window.dispatchEvent(new Event('pageshow'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  vi.advanceTimersByTime(100);
+  assert.deepEqual(terminal.refresh.mock.calls, [[0, 23]]);
+  window.dispatchEvent(new Event('pageshow'));
+  view.unmount();
+  vi.advanceTimersByTime(100);
+  assert.equal(terminal.refresh.mock.calls.length, 1);
+});
+
+test('a late close from a replaced socket cannot erase the new session', () => {
+  vi.useFakeTimers();
+  const current = renderShellRuntime();
+  connectShell(current);
+  const old = FakeSocket.last;
+  act(() => current().runtime.disconnectFromShell());
+  connectShell(current);
+  act(() => old?.onclose?.());
+  assert.equal(current().runtime.isConnected, true);
 });

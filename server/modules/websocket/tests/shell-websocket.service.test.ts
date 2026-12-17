@@ -44,7 +44,8 @@ function createFakePty() {
       exitListener?.({ exitCode: 0 });
     },
     write() {},
-    resize() {},
+    size: [] as number[],
+    resize(cols: number, rows: number) { this.size = [cols, rows]; },
     kill() {
       this.killed = true;
     },
@@ -73,7 +74,8 @@ test('a stale socket close cannot detach the socket that replaced it', () => {
 
   const replacementSocket = createFakeSocket();
   handleShellConnection(replacementSocket as never, dependencies);
-  replacementSocket.emit('message', initMessage);
+  replacementSocket.emit('message', JSON.stringify({ ...JSON.parse(initMessage), cols: 44, rows: 19 }));
+  assert.deepEqual(pty.size, [44, 19]);
   replacementSocket.frames.length = 0;
 
   // This ordering reproduces a delayed close from a backgrounded mobile tab.

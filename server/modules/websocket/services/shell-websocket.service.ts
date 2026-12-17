@@ -667,6 +667,11 @@ export function handleShellConnection(
           }
 
           existingSession.ws = ws;
+          // Repaint at the returning client's size after replay. There may be
+          // no further browser resize event after the socket has connected.
+          if (typeof data.cols === 'number' && typeof data.rows === 'number') {
+            shellProcess.resize(data.cols, data.rows);
+          }
           sendClaudeColorScheme(ws, existingSession.claudeColorScheme);
           return;
         }

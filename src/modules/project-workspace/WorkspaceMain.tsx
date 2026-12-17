@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, type Dispatch, type SetStateAction, useS
 
 import { ChatInterface } from '@/modules/chat';
 import { FileTree } from '@/modules/file-tree';
-import { StandaloneShell } from '@/modules/standalone-shell';
+import WorkspaceShellTab from '@/modules/project-workspace/WorkspaceShellTab';
 import { GitPanel } from '@/modules/git-panel';
 import { PluginTabContent } from '@/modules/plugins';
 import { BrowserUsePanel, useBrowserUseEnabled } from '@/modules/browser-use';
@@ -197,16 +197,12 @@ function WorkspaceMain({
             </div>
           )}
 
-          {activeTab === 'shell' && (
-            <div className="h-full w-full overflow-hidden">
-              <StandaloneShell
-                project={selectedProject}
-                session={selectedSession}
-                showHeader={false}
-                isActive={activeTab === 'shell'}
-              />
-            </div>
-          )}
+          <WorkspaceShellTab
+            key={JSON.stringify([selectedProject.projectId, selectedSession?.id, selectedSession?.__provider])}
+            project={selectedProject}
+            session={selectedSession}
+            active={activeTab === 'shell'}
+          />
 
           {activeTab === 'git' && (
             <div className="h-full overflow-hidden">

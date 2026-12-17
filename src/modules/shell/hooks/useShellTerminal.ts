@@ -10,7 +10,6 @@ import type { ITerminalOptions } from '@xterm/xterm';
 import { useTheme } from '@/shared/context/ThemeContext';
 import type { MobileTerminalSelectionManager, Project } from '@/shared/types';
 import { copyTextToClipboard } from '@/shared/utils';
-import { TERMINAL_INIT_DELAY_MS } from '@/shared/constants';
 import { installMobileTerminalSelection } from '@/modules/shell/utils/mobileTerminalSelection';
 import { sendSocketMessage } from '@/modules/shell/utils/socket';
 import { ensureXtermFocusStyles } from '@/modules/shell/utils/terminalStyles';
@@ -190,7 +189,6 @@ export function useShellTerminal({
   // effect's dependencies, a toggle would dispose the terminal and close the
   // socket instead of repainting the session that is running.
   const isDarkModeRef = useRef(isDarkMode);
-  const resizeTimeoutRef = useRef<number | null>(null);
   const mobileSelectionRef = useRef<MobileTerminalSelectionManager | null>(null);
   const selectedProjectKey = selectedProject?.fullPath || selectedProject?.path || '';
   const hasSelectedProject = Boolean(selectedProject);
@@ -246,13 +244,40 @@ export function useShellTerminal({
       nextTerminal.loadAddon(new WebLinksAddon());
     }
 
-    try {
-      nextTerminal.loadAddon(new WebglAddon());
-    } catch {
-      console.warn('[Shell] WebGL renderer unavailable, using Canvas fallback');
+    nextTerminal.open(terminalContainer);
+    // WebKit can evict the canvas while the PWA is suspended. Use xterm's
+    // DOM renderer on phones and fall back to it after a desktop context loss.
+    if (!window.matchMedia?.('(pointer: coarse)').matches) {
+      try {
+        const renderer = new WebglAddon();
+        renderer.onContextLoss(() => {
+          renderer.dispose();
+          nextTerminal.refresh(0, nextTerminal.rows - 1);
+        });
+        nextTerminal.loadAddon(renderer);
+      } catch {
+        console.warn('[Shell] WebGL renderer unavailable, using DOM fallback');
+      }
     }
 
-    nextTerminal.open(terminalContainer);
+    const fitVisibleTerminal = () => {
+      if (document.hidden || !terminalContainer.clientWidth || !terminalContainer.clientHeight) return;
+      const { cols, rows } = nextTerminal;
+      nextFitAddon.fit();
+      if (cols !== nextTerminal.cols || rows !== nextTerminal.rows) {
+        sendSocketMessage(wsRef.current, {
+          type: 'resize', cols: nextTerminal.cols, rows: nextTerminal.rows,
+        });
+      }
+      // A restored view may need a full repaint even when its grid did not change.
+      nextTerminal.refresh(0, nextTerminal.rows - 1);
+    };
+    let fitTimer: number | undefined;
+    const scheduleFit = () => {
+      window.clearTimeout(fitTimer);
+      fitTimer = window.setTimeout(fitVisibleTerminal, TERMINAL_RESIZE_DELAY_MS);
+    };
+    fitVisibleTerminal();
     mobileSelectionRef.current = installMobileTerminalSelection(
       nextTerminal,
       terminalContainer,
@@ -260,17 +285,7 @@ export function useShellTerminal({
         onFontSizeChange: (fontSize) => {
           nextTerminal.options.fontSize = fontSize;
 
-          const currentFitAddon = fitAddonRef.current;
-          if (currentFitAddon) {
-            currentFitAddon.fit();
-            sendSocketMessage(wsRef.current, {
-              type: 'resize',
-              cols: nextTerminal.cols,
-              rows: nextTerminal.rows,
-            });
-          } else {
-            nextTerminal.refresh(0, nextTerminal.rows - 1);
-          }
+          scheduleFit();
         },
       },
     );
@@ -336,21 +351,6 @@ export function useShellTerminal({
       return true;
     });
 
-    window.setTimeout(() => {
-      const currentFitAddon = fitAddonRef.current;
-      const currentTerminal = terminalRef.current;
-      if (!currentFitAddon || !currentTerminal) {
-        return;
-      }
-
-      currentFitAddon.fit();
-      sendSocketMessage(wsRef.current, {
-        type: 'resize',
-        cols: currentTerminal.cols,
-        rows: currentTerminal.rows,
-      });
-    }, TERMINAL_INIT_DELAY_MS);
-
     setIsInitialized(true);
 
     const dataSubscription = nextTerminal.onData((data) => {
@@ -360,36 +360,19 @@ export function useShellTerminal({
       });
     });
 
-    const resizeObserver = new ResizeObserver(() => {
-      if (resizeTimeoutRef.current !== null) {
-        window.clearTimeout(resizeTimeoutRef.current);
-      }
-
-      resizeTimeoutRef.current = window.setTimeout(() => {
-        const currentFitAddon = fitAddonRef.current;
-        const currentTerminal = terminalRef.current;
-        if (!currentFitAddon || !currentTerminal) {
-          return;
-        }
-
-        currentFitAddon.fit();
-        sendSocketMessage(wsRef.current, {
-          type: 'resize',
-          cols: currentTerminal.cols,
-          rows: currentTerminal.rows,
-        });
-      }, TERMINAL_RESIZE_DELAY_MS);
-    });
-
+    const resizeObserver = new ResizeObserver(scheduleFit);
     resizeObserver.observe(terminalContainer);
+    document.addEventListener('visibilitychange', scheduleFit);
+    window.addEventListener('pageshow', scheduleFit);
+    window.visualViewport?.addEventListener('resize', scheduleFit);
 
     return () => {
       terminalContainer.removeEventListener('copy', handleTerminalCopy);
       resizeObserver.disconnect();
-      if (resizeTimeoutRef.current !== null) {
-        window.clearTimeout(resizeTimeoutRef.current);
-        resizeTimeoutRef.current = null;
-      }
+      document.removeEventListener('visibilitychange', scheduleFit);
+      window.removeEventListener('pageshow', scheduleFit);
+      window.visualViewport?.removeEventListener('resize', scheduleFit);
+      window.clearTimeout(fitTimer);
       dataSubscription.dispose();
       closeSocket();
       disposeTerminal();

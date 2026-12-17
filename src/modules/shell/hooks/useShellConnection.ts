@@ -149,6 +149,7 @@ export function useShellConnection({
         wsRef.current = socket;
 
         socket.onopen = () => {
+          if (wsRef.current !== socket) return;
           setIsConnected(true);
           setIsConnecting(false);
           connectingRef.current = false;
@@ -157,11 +158,13 @@ export function useShellConnection({
             const currentTerminal = terminalRef.current;
             const currentFitAddon = fitAddonRef.current;
             const currentProject = selectedProjectRef.current;
-            if (!currentTerminal || !currentFitAddon || !currentProject) {
+            if (wsRef.current !== socket || !currentTerminal || !currentFitAddon || !currentProject) {
               return;
             }
 
-            currentFitAddon.fit();
+            // A hidden pane has no measurable grid. Keep the last visible size.
+            const pane = currentTerminal.element?.parentElement;
+            if (pane?.clientWidth && pane.clientHeight) currentFitAddon.fit();
             const forceRestart = forceRestartOnInitRef.current;
             forceRestartOnInitRef.current = false;
 
@@ -186,11 +189,13 @@ export function useShellConnection({
         };
 
         socket.onmessage = (event) => {
+          if (wsRef.current !== socket) return;
           const rawPayload = typeof event.data === 'string' ? event.data : String(event.data ?? '');
           handleSocketMessage(rawPayload);
         };
 
         socket.onclose = () => {
+          if (wsRef.current !== socket) return;
           setIsConnected(false);
           setIsConnecting(false);
           setClaudeLaunchColorScheme(null);
@@ -199,6 +204,7 @@ export function useShellConnection({
         };
 
         socket.onerror = () => {
+          if (wsRef.current !== socket) return;
           setIsConnected(false);
           setIsConnecting(false);
           connectingRef.current = false;
