@@ -276,6 +276,7 @@ export default function Shell({
       terminalRef={terminalRef}
       isConnected={isConnected}
       historyRef={historyRef}
+      codexEditor={shellProvider === 'codex' && !cliPromptOptions}
     />
   );
 

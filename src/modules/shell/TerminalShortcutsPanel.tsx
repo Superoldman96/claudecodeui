@@ -4,6 +4,7 @@ import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Clipboard, 
 import { useTranslation } from 'react-i18next';
 import type { Terminal } from '@xterm/xterm';
 
+import { installCodexCursor } from '@/modules/shell/utils/codexCursor';
 import { installMobileTerminalInput } from '@/modules/shell/utils/mobileTerminalInput';
 
 type Shortcut = {
@@ -60,6 +61,7 @@ type TerminalShortcutsPanelProps = {
   terminalRef: MutableRefObject<Terminal | null>;
   isConnected: boolean;
   historyRef?: RefObject<HTMLDivElement>;
+  codexEditor?: boolean;
 };
 
 const KEY_BTN = 'inline-flex h-10 min-w-0 select-none items-center justify-center rounded-lg border border-border bg-muted px-0.5 text-xs font-medium text-foreground active:bg-accent aria-pressed:border-primary aria-pressed:text-primary disabled:opacity-40';
@@ -71,7 +73,7 @@ function preventFocusSteal(event: MouseEvent<HTMLButtonElement>) {
 }
 
 /** Used by Shell and the bundled Terminal to control the active xterm without a separate editor. */
-export default function TerminalShortcutsPanel({ terminalRef, isConnected, historyRef }: TerminalShortcutsPanelProps) {
+export default function TerminalShortcutsPanel({ terminalRef, isConnected, historyRef, codexEditor }: TerminalShortcutsPanelProps) {
   const { t } = useTranslation('settings');
   // Keep the active IME guard available to key taps and async paste.
   const inputRef = useRef<ReturnType<typeof installMobileTerminalInput>>();
@@ -132,6 +134,12 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected, histo
       inputRef.current = undefined;
     };
   }, [isConnected, terminalRef]);
+
+  useLayoutEffect(() => {
+    const terminal = terminalRef.current;
+    if (!isConnected || !codexEditor || !terminal) return;
+    return installCodexCursor(terminal, () => inputRef.current?.isComposing() ?? false);
+  }, [codexEditor, isConnected, terminalRef]);
 
   async function pasteFromClipboard() {
     const terminal = terminalRef.current;
