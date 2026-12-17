@@ -28,9 +28,12 @@ function setup(rows: string[], wrapped: number[] = []) {
   };
   const dispose = vi.fn();
   let redraw = () => {};
+  const screenElement = document.createElement('div');
+  Object.defineProperty(screenElement, 'clientHeight', { value: lines.length * 18 });
+  const textarea = document.createElement('textarea');
   const terminal = {
     buffer: { active: buffer, onBufferChange: () => ({ dispose }) }, rows: lines.length, options: { fontSize: 14 },
-    hasSelection: vi.fn().mockReturnValue(false), element: { querySelector: () => ({ clientHeight: lines.length * 18 }) },
+    hasSelection: vi.fn().mockReturnValue(false), textarea, element: { querySelector: () => screenElement },
     onResize: () => ({ dispose }),
     onWriteParsed: (listener: () => void) => { redraw = listener; return { dispose }; },
     onSelectionChange: () => ({ dispose }), onScroll: () => ({ dispose }),
@@ -40,7 +43,7 @@ function setup(rows: string[], wrapped: number[] = []) {
   const view = render(<CodexRunHistory onAvailable={available} terminalRef={{ current: terminal as unknown as Terminal }} historyRef={historyRef} onShowOriginal={original} />);
   const refresh = () => act(() => { redraw(); vi.advanceTimersByTime(1); });
   refresh();
-  return { ...view, historyRef, lines, terminal, buffer, original, refresh, dispose, available };
+  return { ...view, historyRef, screenElement, lines, terminal, buffer, original, refresh, dispose, available };
 }
 
 test('one collapsed summary per turn hides commands, errors and live results, preserving wrapped details', () => {
@@ -185,4 +188,50 @@ test('ConPTY space-padded rows preserve tool boundaries, omission notices and th
   expect(group.querySelector('summary')?.textContent).toBe('3 calls');
   expect(group.textContent).toContain('  … 17 earlier lines hidden\n  └ output');
   expect(screen.getByText('後續說明').closest('details')).toBeNull();
+});
+
+test('pins the focused mobile draft above two status rows through background activity and transient cursor jumps', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const { screenElement, lines, buffer, terminal, historyRef, refresh, unmount } = setup([
+    '› test', '• Running cmd', '', '', '', '', '', '',
+  ]);
+  const shift = () => screenElement.style.getPropertyValue('--codex-shift');
+  const draft = lines.slice(8);
+  const moveTo = (row: number) => {
+    lines.fill('', 3);
+    lines.splice(row, draft.length, ...draft);
+    buffer.cursorY = row + 1;
+    refresh();
+  };
+  document.body.append(terminal.textarea);
+  terminal.textarea.focus();
+  refresh();
+  expect(shift()).toBe('-18px');
+  expect(historyRef.current?.style.height).toBe('126px');
+  const pane = historyRef.current;
+  lines[1] = '• Ran cmd';
+  lines[2] = '  └ result';
+  moveTo(4);
+  expect(shift()).toBe('54px');
+  expect(historyRef.current?.style.height).toBe('126px');
+  buffer.cursorY = 1;
+  refresh();
+  expect(historyRef.current).toBe(pane);
+  expect(shift()).toBe('54px');
+  moveTo(7);
+  expect(shift()).toBe('');
+  expect(historyRef.current?.style.height).toBe('126px');
+  moveTo(4);
+  lines[11] = '  /status';
+  refresh();
+  expect(shift()).toBe('');
+  moveTo(4);
+  terminal.textarea.blur();
+  refresh();
+  expect(shift()).toBe('');
+  terminal.textarea.focus();
+  refresh();
+  unmount();
+  expect(shift()).toBe('');
+  terminal.textarea.remove();
 });

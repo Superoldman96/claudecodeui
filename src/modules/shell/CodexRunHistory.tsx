@@ -89,20 +89,52 @@ function groupTools(buffer: IBuffer, start: number, end: number) {
   return blocks.some(block => block.count) ? blocks : null;
 }
 
-function readHistory(terminal: Terminal): History | null {
+// Keep the bottom rule in place as Codex repaints different numbers of rows above
+// and below the draft. Reserve both status rows and never clip a completion menu.
+function readLayout(terminal: Terminal, screen: HTMLElement) {
   const buffer = terminal.buffer.active;
   const composer = findCodexComposer(terminal);
-  const screen = terminal.element?.querySelector<HTMLElement>('.xterm-screen');
-  if (!composer || composer.top === buffer.baseY || !screen?.clientHeight) return null;
-  const { top } = composer;
+  if (!composer || !screen.clientHeight) return null;
+  const { top, bottom } = composer;
   const start = Math.max(0, top - HISTORY_ROWS);
   const blocks = groupTools(buffer, start, top);
-  if (!blocks) return null;
-  return {
-    blocks, truncated: start > 0,
-    height: (top - buffer.baseY) * screen.clientHeight / terminal.rows,
-    fontSize: terminal.options.fontSize ?? 14,
-  };
+  const rowHeight = screen.clientHeight / terminal.rows;
+  const historyRows = top - buffer.baseY;
+  let shift = 0;
+  if (terminal.textarea === document.activeElement && window.matchMedia?.('(pointer: coarse)').matches) {
+    const last = buffer.baseY + terminal.rows - 1;
+    let target = last - 2;
+    for (let row = last; row > bottom + 2; row--) {
+      if (buffer.getLine(row)?.translateToString(true).trim()) {
+        target = bottom + last - row;
+        break;
+      }
+    }
+    // Only the scrollable compact pane can recover rows shifted above the viewport.
+    const minShift = blocks ? Math.min(0, 1 - historyRows) : 0;
+    shift = Math.max(minShift, target - bottom);
+  }
+  const height = (historyRows + shift) * rowHeight;
+  const history = blocks && height > 0 ? {
+    blocks, truncated: start > 0, height, fontSize: terminal.options.fontSize ?? 14,
+  } : null;
+  return { history, shift: shift * rowHeight };
+}
+
+// A split ConPTY paint can temporarily put the cursor on a status line instead
+// of inside the editor. Do not retain the overlay over a real interactive prompt.
+function isPartialRedraw(terminal: Terminal) {
+  const buffer = terminal.buffer.active;
+  if (buffer.type !== 'normal' || buffer.viewportY !== buffer.baseY || terminal.hasSelection()) return false;
+  const current = buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true).trim();
+  if (!current) return true;
+  let hasEditor = false;
+  for (let row = buffer.baseY; row < buffer.length; row++) {
+    const text = buffer.getLine(row)?.translateToString(true) ?? '';
+    if (/esc to cancel|enter to select|do you want to proceed|would you like to|^\s*[›❯] \d+\./i.test(text)) return false;
+    if (TURN.test(text) && /^─{6,}/.test(buffer.getLine(row - 1)?.translateToString(true) ?? '')) hasEditor = true;
+  }
+  return hasEditor;
 }
 
 function sameHistory(previous: History | null, next: History | null) {
@@ -133,11 +165,19 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
 
   useLayoutEffect(() => {
     const terminal = terminalRef.current;
-    if (!terminal) return;
+    const screen = terminal?.element?.querySelector<HTMLElement>('.xterm-screen');
+    if (!terminal || !screen) return;
+    let shift = 0;
     let frame = 0;
     let previous: History | null = null;
     let clearTimer: number | undefined;
-    const publish = (next: History | null) => {
+    const publish = (layout: ReturnType<typeof readLayout>) => {
+      const next = layout?.history ?? null;
+      if (shift !== (layout?.shift ?? 0)) {
+        shift = layout?.shift ?? 0;
+        if (shift) screen.style.setProperty('--codex-shift', `${shift}px`);
+        else screen.style.removeProperty('--codex-shift');
+      }
       if (sameHistory(previous, next)) return;
       previous = next;
       if (!next) follow.current = true;
@@ -147,15 +187,11 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        const next = readHistory(terminal);
-        const buffer = terminal.buffer.active;
-        // A split clear/redraw can leave a blank cursor row for one paint. Never wait on
-        // a real prompt, user selection, scrollback, or a change of buffer.
-        if (!next && previous && buffer.type === 'normal' && buffer.viewportY === buffer.baseY &&
-            !terminal.hasSelection() && !buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true).trim()) {
+        const next = readLayout(terminal, screen);
+        if (!next && (previous || shift) && isPartialRedraw(terminal)) {
           clearTimer ??= window.setTimeout(() => {
             clearTimer = undefined;
-            publish(readHistory(terminal));
+            publish(readLayout(terminal, screen));
           }, 100);
           return;
         }
@@ -170,10 +206,15 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
       terminal.onWriteParsed(refresh), terminal.onResize(refresh), terminal.onScroll(refresh),
       terminal.onSelectionChange(refresh), terminal.buffer.onBufferChange(refresh),
     ];
+    terminal.textarea?.addEventListener('focus', refresh);
+    terminal.textarea?.addEventListener('blur', refresh);
     const observer = new ResizeObserver(refresh);
     if (terminal.element) observer.observe(terminal.element);
     refresh();
     return () => {
+      terminal.textarea?.removeEventListener('focus', refresh);
+      terminal.textarea?.removeEventListener('blur', refresh);
+      if (shift) screen.style.removeProperty('--codex-shift');
       observer.disconnect();
       cancelAnimationFrame(frame);
       window.clearTimeout(clearTimer);
@@ -198,7 +239,7 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
   return (
     <div
       ref={historyRef}
-      className="absolute inset-x-0 top-0 z-10 select-text overflow-y-auto overscroll-contain bg-card font-mono leading-snug text-foreground [overflow-wrap:anywhere] [-webkit-touch-callout:default]"
+      className="absolute inset-x-0 top-0 z-10 select-text overflow-y-auto overscroll-contain bg-card font-mono leading-snug text-foreground [-webkit-touch-callout:default] [overflow-anchor:none] [overflow-wrap:anywhere]"
       style={{ height: history.height, fontSize: history.fontSize }}
       onScroll={({ currentTarget: pane }) => {
         follow.current = pane.scrollHeight - pane.clientHeight - pane.scrollTop < 4;

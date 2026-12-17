@@ -856,6 +856,7 @@
 
   /* A focused caret must never scroll a terminal pane while it refits. */
   .xterm.shell-touch .xterm-screen {
+    top: var(--codex-shift, 0px);
     overflow: clip;
   }
 
