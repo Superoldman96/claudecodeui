@@ -815,13 +815,30 @@
    The headers return when the keyboard closes or the user leaves the input. */
 @media (pointer: coarse) {
   html[data-short-viewport] .workspace-viewport:has(.shell-draft:focus, .xterm-helper-textarea:focus)
-    :is(.workspace-header, .shell-header) {
+    :is(.workspace-header, .shell-header, .web-terminal-host .wt-toolbar) {
     display: none;
   }
 
   html[data-short-viewport] .workspace-viewport .shell-draft {
     max-height: 44px;
   }
+}
+
+/* FitAddon measures the parent's computed height. Keep the four-pixel
+   gutter outside that measurement so the last row cannot be clipped. */
+.web-terminal-host .wt-panes .wt-pane {
+  inset: 4px;
+  padding: 0;
+}
+
+/* Leave the upstream key bar available until the touch controls are attached.
+   The workspace already tracks the keyboard, including its viewport offset. */
+.web-terminal-host:has(.shell-draft) .wt-keybar {
+  display: none;
+}
+
+.web-terminal-host:has(.shell-draft) .wt-root {
+  max-height: 100%;
 }
 
 /* A terminal canvas has no selectable DOM text. Its touch controller owns

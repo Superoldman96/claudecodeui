@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { WebTerminalMobileControls } from '@/modules/shell';
 import { useTheme } from '@/shared/context/ThemeContext';
 import { api } from '@/shared/api';
 import { usePlugins } from '@/modules/plugins/context/PluginsContext';
@@ -63,6 +64,7 @@ export default function PluginTabContent({
   const moduleRef = useRef<any>(null);
 
   const plugin = plugins.find(p => p.name === pluginName);
+  const bundledTerminal = pluginName === 'web-terminal' && plugin?.bundled && plugin.enabled;
   const projectActions = usePluginProjectActions();
   const projectActionsRef = useRef(projectActions);
   projectActionsRef.current = projectActions;
@@ -163,8 +165,9 @@ export default function PluginTabContent({
   }, [pluginName, plugin?.entry, plugin?.enabled]); // re-mount when plugin or enabled state changes
 
   return (
-    <div className="relative h-full w-full overflow-auto">
-      <div ref={containerRef} className="h-full w-full overflow-auto" />
+    <div className={bundledTerminal ? 'web-terminal-host relative flex h-full w-full flex-col overflow-hidden' : 'relative h-full w-full overflow-auto'}>
+      <div ref={containerRef} className={bundledTerminal ? 'min-h-0 flex-1 overflow-hidden' : 'h-full w-full overflow-auto'} />
+      {bundledTerminal && <WebTerminalMobileControls containerRef={containerRef} />}
       {loadError && (
         <div className="absolute inset-0 p-4 text-[13px] text-red-600">
           {t('common:misc.pluginLoadFailed', { error: loadError })}

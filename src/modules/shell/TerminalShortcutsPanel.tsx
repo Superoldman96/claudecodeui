@@ -20,6 +20,13 @@ const MOBILE_KEYS: Shortcut[] = [
   { type: 'arrow', id: 'arrow-down', sequence: '\x1b[B', icon: 'down' },
   { type: 'arrow', id: 'arrow-left', sequence: '\x1b[D', icon: 'left' },
   { type: 'arrow', id: 'arrow-right', sequence: '\x1b[C', icon: 'right' },
+  { type: 'key', id: 'home', label: 'Home', sequence: '\x1b[H' },
+  { type: 'key', id: 'end', label: 'End', sequence: '\x1b[F' },
+  { type: 'key', id: 'pgup', label: 'PgUp', sequence: '\x1b[5~' },
+  { type: 'key', id: 'pgdn', label: 'PgDn', sequence: '\x1b[6~' },
+  { type: 'key', id: 'ctrl-d', label: 'Ctrl+D', sequence: '\x04' },
+  { type: 'key', id: 'ctrl-z', label: 'Ctrl+Z', sequence: '\x1a' },
+  ...['|', '~', '/', '-', '_'].map((key) => ({ type: 'key' as const, id: key, label: key, sequence: key })),
 ];
 
 const ARROW_ICONS = {
@@ -47,7 +54,7 @@ function resizeDraft(field: HTMLTextAreaElement) {
   field.style.height = `${field.scrollHeight + 2}px`;
 }
 
-/** Used by both shell layouts to compose native mobile text and send terminal control keys. */
+/** Used by both shell layouts and WebTerminalMobileControls to compose native mobile text and send terminal control keys. */
 export default function TerminalShortcutsPanel({ terminalRef, isConnected }: TerminalShortcutsPanelProps) {
   const { t } = useTranslation('settings');
   const draftRef = useRef<HTMLTextAreaElement>(null);
