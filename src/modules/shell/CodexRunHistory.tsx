@@ -92,8 +92,8 @@ function groupTools(buffer: IBuffer, start: number, end: number) {
   return blocks.some(block => block.count) ? blocks : null;
 }
 
-// Keep the bottom rule in place as Codex repaints different numbers of rows above
-// and below the draft. Reserve both status rows and never clip a completion menu.
+// Dock only unused rows below the actual footer. A menu or a second status
+// row must stay visible, and a full grid must never move up on focus.
 function readLayout(terminal: Terminal, screen: HTMLElement) {
   const buffer = terminal.buffer.active;
   const composer = findCodexComposer(terminal);
@@ -104,18 +104,11 @@ function readLayout(terminal: Terminal, screen: HTMLElement) {
   const rowHeight = screen.clientHeight / terminal.rows;
   const historyRows = top - buffer.baseY;
   let shift = 0;
-  if (terminal.textarea === document.activeElement && window.matchMedia?.('(pointer: coarse)').matches) {
-    const last = buffer.baseY + terminal.rows - 1;
-    let target = last - 2;
-    for (let row = last; row > bottom + 2; row--) {
-      if (buffer.getLine(row)?.translateToString(true).trim()) {
-        target = bottom + last - row;
-        break;
-      }
+  if (blocks && terminal.textarea === document.activeElement && window.matchMedia?.('(pointer: coarse)').matches) {
+    for (let row = buffer.baseY + terminal.rows - 1; row > bottom; row--) {
+      if (buffer.getLine(row)?.translateToString(true).trim()) break;
+      shift++;
     }
-    // Only the scrollable compact pane can recover rows shifted above the viewport.
-    const minShift = blocks ? Math.min(0, 1 - historyRows) : 0;
-    shift = Math.max(minShift, target - bottom);
   }
   const height = (historyRows + shift) * rowHeight;
   const history = blocks && height > 0 ? {

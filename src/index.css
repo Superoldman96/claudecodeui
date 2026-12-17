@@ -163,35 +163,6 @@
     box-sizing: border-box;
   }
   
-  /* iOS samples the top edge for a fixed surface before applying its scroll
-     blur. The workspace starts below that edge and moves with the keyboard.
-     Keep a separate full-width box at y=0, even with a zero inset. Clip the
-     paint to the safe area so the 12px sampling strip never covers controls. */
-  .pwa-top-edge {
-    display: none;
-    position: fixed;
-    inset: 0 0 auto;
-    z-index: 1;
-    pointer-events: none;
-    box-sizing: content-box;
-    height: var(--header-safe-area-top);
-    padding-bottom: 12px;
-    background-color: hsl(var(--background));
-    background-clip: content-box;
-    transition: none;
-  }
-
-  @media (display-mode: standalone) {
-    .pwa-top-edge {
-      display: block;
-    }
-  }
-
-  /* Also cover WebViews that expose standalone only through navigator. */
-  body.pwa-mode .pwa-top-edge {
-    display: block;
-  }
-
   /* Apply safe area padding in standalone mode */
   @supports (padding-top: env(safe-area-inset-top)) {
     @media (display-mode: standalone) {
@@ -211,13 +182,51 @@
     overflow: hidden;
   }
 
-  /* Fixed children ignore #root padding. Reserve each inset once and let the
-     keyboard cover the home indicator instead of adding both heights. */
+  /* Keep the actual opaque workspace fixed against the screen edges. Moving
+     this box away from y=0 leaves the iOS scroll edge over the first controls.
+     Only its content follows the visual viewport and the safe area. */
   .workspace-viewport {
-    top: calc(var(--workspace-top, 0px) + var(--header-safe-area-top));
-    right: env(safe-area-inset-right, 0px);
-    bottom: max(var(--workspace-bottom, 0px), env(safe-area-inset-bottom, 0px));
-    left: env(safe-area-inset-left, 0px);
+    --workspace-home: env(safe-area-inset-bottom, 0px);
+    inset: 0;
+    padding-top: calc(var(--workspace-top, 0px) + var(--header-safe-area-top) + var(--workspace-edge, 0px));
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-bottom: max(var(--workspace-bottom, 0px), var(--workspace-home));
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+
+  /* WebKit bug 324438: the system blur can extend ~40px below the status
+     bar. The single-row header already has 6px above its controls. */
+  @media (orientation: portrait) and (max-width: 600px) {
+    html[data-ios-standalone] .workspace-viewport {
+      --workspace-edge: 34px;
+    }
+    html[data-ios-standalone] .workspace-header-row {
+      flex-direction: row;
+      align-items: center;
+    }
+    html[data-ios-standalone] .workspace-header-title {
+      flex: 0 0 35%;
+    }
+    html[data-ios-standalone] .workspace-header-tabs {
+      flex: 1;
+      margin-left: 0;
+    }
+  }
+
+  /* The keyboard already covers the home indicator, even when iOS pans
+     far enough that the visual viewport's bottom offset is zero. */
+  html[data-ios-standalone][data-keyboard-open] .workspace-viewport {
+    --workspace-home: 0px;
+  }
+
+  @media (pointer: coarse) {
+    html[data-ios-standalone] .workspace-viewport:has(.workspace-shell-tab:not([hidden]) .shell-controls) {
+      padding-bottom: var(--workspace-bottom, 0px);
+    }
+    /* The 44px key targets already leave 12px below their 20px icons. */
+    html[data-ios-standalone] .workspace-shell-tab .shell-controls {
+      padding-bottom: max(4px, calc(var(--workspace-home) - 12px));
+    }
   }
 
   /* Adjust fixed inset positioning in PWA mode */
@@ -860,19 +869,12 @@
     overflow: clip;
   }
 
-  /* xterm moves its transparent textarea on every cursor update. Keep the
-     native caret inside the visible pane so iOS doesn't chase redraws. */
+  /* Keep the IME and preview in the same coordinate space as the live grid.
+     xterm sets the native textarea's cell position inline. */
   .xterm.shell-touch .xterm-helpers {
     inset: 0;
     pointer-events: none;
-  }
-
-  .xterm.shell-touch .xterm-helper-textarea {
-    top: max(0px, calc(100% - 3.5rem - var(--codex-shift, 0px))) !important;
-    left: 1rem !important;
-    width: 2rem !important;
-    height: 1rem !important;
-    line-height: 1rem !important;
+    overflow: clip;
   }
 
   .xterm .xterm-helper-textarea {

@@ -35,20 +35,19 @@ export function installMobileTerminalInput(terminal: Terminal, send: (text: stri
   };
   const positionPreview = () => {
     if (!composing || !preview) return;
-    // The invisible native focus target stays fixed. Only the visible composition
-    // follows the cursor, so moving the PTY caret cannot pan the WebKit viewport.
-    if (screen) {
+    // xterm syncs the textarea on cursor movement. Recompute both origins on
+    // a resize too, when the cell dimensions can change without a cursor event.
+    if (screen && screen.clientWidth && screen.clientHeight) {
       const { cursorX, cursorY } = terminal.buffer.active;
       const height = screen.clientHeight / terminal.rows;
       const width = screen.clientWidth / terminal.cols;
-      preview.style.top = `${Math.min(cursorY, terminal.rows - 1) * height}px`;
-      preview.style.left = `${Math.min(cursorX, terminal.cols - 1) * width}px`;
-      preview.style.lineHeight = `${height}px`;
-    } else {
-      preview.style.top = field.style.top;
-      preview.style.left = field.style.left;
-      preview.style.lineHeight = field.style.lineHeight;
+      field.style.top = `${Math.min(cursorY, terminal.rows - 1) * height}px`;
+      field.style.left = `${Math.min(cursorX, terminal.cols - 1) * width}px`;
+      field.style.lineHeight = `${height}px`;
     }
+    preview.style.top = field.style.top;
+    preview.style.left = field.style.left;
+    preview.style.lineHeight = field.style.lineHeight;
     preview.style.fontFamily = terminal.options.fontFamily ?? '';
     preview.style.fontSize = `${terminal.options.fontSize}px`;
   };

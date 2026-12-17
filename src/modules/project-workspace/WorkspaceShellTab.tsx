@@ -17,7 +17,7 @@ export default function WorkspaceShellTab({ project, session, active }: Workspac
 
   if (!active && !visited) return null;
   return (
-    <div hidden={!active} className="h-full min-h-0 w-full overflow-hidden">
+    <div hidden={!active} className="workspace-shell-tab h-full min-h-0 w-full overflow-hidden">
       <StandaloneShell
         project={project}
         session={session}

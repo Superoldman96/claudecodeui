@@ -18,17 +18,23 @@ function renderPanel(coarse = true) {
   const field = document.createElement('textarea');
   const preview = document.createElement('span');
   preview.className = 'composition-view';
-  element.append(field, preview);
+  const grid = document.createElement('div');
+  grid.className = 'xterm-screen';
+  grid.append(field, preview);
+  element.append(grid);
+  let renderFrame = () => {};
   document.body.append(element);
   const terminal = {
     buffer: { active: { baseY: 10, viewportY: 10, cursorY: 5, cursorX: 2 } },
-    element, textarea: field, modes: { applicationCursorKeysMode: false }, options: { fontSize: 14 }, onRender: () => ({ dispose: vi.fn() }),
+    element, textarea: field, cols: 40, rows: 12,
+    modes: { applicationCursorKeysMode: false }, options: { fontSize: 14 },
+    onRender: (render: () => void) => { renderFrame = render; return { dispose: vi.fn() }; },
     input: vi.fn(), paste: vi.fn(), scrollToBottom: vi.fn(), focus: () => field.focus(), blur: () => field.blur(),
   };
   const terminalRef = { current: terminal as unknown as Terminal };
   const { unmount } = render(<TerminalShortcutsPanel terminalRef={terminalRef} isConnected />);
   const button = (name: string) => screen.getByRole('button', { name: 'terminalShortcuts.' + name });
-  return { terminal, field, preview, button, unmount };
+  return { terminal, field, preview, button, unmount, grid, renderFrame };
 }
 
 test('direct composition previews at the cursor and commits once without submitting', () => {
@@ -54,6 +60,23 @@ test('direct composition previews at the cursor and commits once without submitt
   expect(terminal.input).toHaveBeenCalledExactlyOnceWith('中文');
   expect(xtermInput).not.toHaveBeenCalled();
   expect(terminal.paste).not.toHaveBeenCalled();
+});
+
+test('the native IME and composing text follow the same cell through CJK cursor moves and a refit', () => {
+  const { field, grid, preview, terminal, renderFrame } = renderPanel();
+  Object.defineProperties(grid, { clientWidth: { value: 340 }, clientHeight: { value: 192 } });
+  field.focus();
+  fireEvent.compositionStart(field);
+  const origins = () => [field, preview].map(el => [el.style.left, el.style.top]);
+  expect(origins()).toEqual([['17px', '80px'], ['17px', '80px']]);
+  terminal.buffer.active.cursorX = 14;
+  terminal.buffer.active.cursorY = 6;
+  renderFrame();
+  expect(origins()).toEqual([['119px', '96px'], ['119px', '96px']]);
+  terminal.cols = 34;
+  renderFrame();
+  expect(origins()).toEqual([['140px', '96px'], ['140px', '96px']]);
+  expect(document.activeElement).toBe(field);
 });
 
 test('repeated IME sessions avoid scrolling a live terminal and return from scrollback just once', () => {

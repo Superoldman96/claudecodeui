@@ -204,7 +204,7 @@ test('ConPTY space-padded rows preserve tool boundaries, omission notices and th
   expect(screen.getByText('後續說明').closest('details')).toBeNull();
 });
 
-test('pins the focused mobile draft above two status rows through background activity and transient cursor jumps', () => {
+test('docks the mobile draft using only trailing empty rows and keeps live status and menu rows visible', () => {
   vi.stubGlobal('matchMedia', () => ({ matches: true }));
   const { screenElement, lines, buffer, terminal, historyRef, refresh, unmount } = setup([
     '› test', '• Running cmd', '', '', '', '', '', '',
@@ -220,19 +220,23 @@ test('pins the focused mobile draft above two status rows through background act
   document.body.append(terminal.textarea);
   terminal.textarea.focus();
   refresh();
-  expect(shift()).toBe('-18px');
-  expect(historyRef.current?.style.height).toBe('126px');
+  expect(shift()).toBe('');
+  expect(historyRef.current?.style.height).toBe('144px');
   const pane = historyRef.current;
   lines[1] = '• Ran cmd';
   lines[2] = '  └ result';
   moveTo(4);
-  expect(shift()).toBe('54px');
-  expect(historyRef.current?.style.height).toBe('126px');
+  expect(shift()).toBe('72px');
+  expect(historyRef.current?.style.height).toBe('144px');
   buffer.cursorY = 1;
   refresh();
   expect(historyRef.current).toBe(pane);
-  expect(shift()).toBe('54px');
+  expect(shift()).toBe('72px');
   moveTo(7);
+  expect(shift()).toBe('18px');
+  expect(historyRef.current?.style.height).toBe('144px');
+  lines[11] = '  second status';
+  refresh();
   expect(shift()).toBe('');
   expect(historyRef.current?.style.height).toBe('126px');
   moveTo(4);
@@ -247,5 +251,17 @@ test('pins the focused mobile draft above two status rows through background act
   refresh();
   unmount();
   expect(shift()).toBe('');
+  terminal.textarea.remove();
+});
+
+test('focus never displaces a raw grid without folded history', () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  const { screenElement, lines, buffer, terminal, refresh } = setup(['• answer', '', '', '', '']);
+  lines.splice(1, 8, ...lines.slice(5), '', '', '', '');
+  buffer.cursorY = 2;
+  document.body.append(terminal.textarea);
+  terminal.textarea.focus();
+  refresh();
+  expect(screenElement.style.getPropertyValue('--codex-shift')).toBe('');
   terminal.textarea.remove();
 });

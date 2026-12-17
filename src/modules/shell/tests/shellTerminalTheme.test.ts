@@ -25,7 +25,9 @@ import { resetUserPreferences, writeUserPreference } from '@/shared/userSettings
  */
 
 type FakeTerminal = {
+  unicode: { activeVersion: string };
   options: {
+    cursorStyle?: string;
     theme?: ITheme;
     minimumContrastRatio?: number;
   };
@@ -39,6 +41,7 @@ const { terminals } = vi.hoisted(() => ({ terminals: [] as FakeTerminal[] }));
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     options: Record<string, unknown>;
+    unicode = { activeVersion: '6' };
     cols = 80;
     rows = 24;
     disposed = false;
@@ -206,6 +209,15 @@ test('a terminal opened in light mode is painted with the light palette', () => 
   assert.equal(terminals[0].options.theme?.background, '#ffffff');
   // Truecolor accents that CLIs pick for a dark background get darkened on white.
   assert.equal(terminals[0].options.minimumContrastRatio, 4.5);
+});
+
+test('touch terminals show the insertion edge and count wide emoji before rendering the CLI', () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(pointer: coarse)', addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }));
+  renderShellTerminal();
+  assert.equal(terminals[0].options.cursorStyle, 'bar');
+  assert.equal(terminals[0].unicode.activeVersion, '11');
 });
 
 test('a terminal opened in dark mode keeps the existing dark palette', () => {

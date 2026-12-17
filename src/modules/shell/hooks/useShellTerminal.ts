@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MutableRefObject, RefObject } from 'react';
 import { ClipboardAddon, type IClipboardProvider } from '@xterm/addon-clipboard';
 import { FitAddon } from '@xterm/addon-fit';
+import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { Terminal } from '@xterm/xterm';
@@ -227,11 +228,17 @@ export function useShellTerminal({
       return;
     }
 
+    const touch = window.matchMedia?.('(pointer: coarse)').matches;
     const nextTerminal = new Terminal({
       ...TERMINAL_OPTIONS,
+      cursorStyle: touch ? 'bar' : 'block',
       ...(isDarkModeRef.current ? DARK_TERMINAL_COLORS : LIGHT_TERMINAL_COLORS),
     });
     terminalRef.current = nextTerminal;
+
+    // Match the CLI's two-cell width for emoji before parsing the first frame.
+    nextTerminal.loadAddon(new Unicode11Addon());
+    nextTerminal.unicode.activeVersion = '11';
 
     const nextFitAddon = new FitAddon();
     fitAddonRef.current = nextFitAddon;
@@ -247,7 +254,7 @@ export function useShellTerminal({
     nextTerminal.open(terminalContainer);
     // WebKit can evict the canvas while the PWA is suspended. Use xterm's
     // DOM renderer on phones and fall back to it after a desktop context loss.
-    if (!window.matchMedia?.('(pointer: coarse)').matches) {
+    if (!touch) {
       try {
         const renderer = new WebglAddon();
         renderer.onContextLoss(() => {
