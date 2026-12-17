@@ -327,6 +327,7 @@
       "foldRuns": "Collapse tool calls",
       "tools": "Tools",
       "toolCalls": "{{count}} tool calls",
+      "toolCalls_one": "{{count}} tool call",
       "olderRuns": "View older history in the original terminal",
       "runError": "Error",
       "disconnect": "Disconnect",

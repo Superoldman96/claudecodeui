@@ -43,17 +43,17 @@ function setup(rows: string[], wrapped: number[] = []) {
   return { ...view, historyRef, lines, terminal, buffer, original, refresh, dispose, available };
 }
 
-test('only completed Ran cells fold, independently of wrapping, subsequent answers and errors', () => {
+test('one collapsed summary per turn hides commands, errors and live results, preserving wrapped details', () => {
   const { container, historyRef, refresh, terminal, unmount, dispose, available } = setup([
     '• Ran npm run bu', 'ild', '  │ --production', '  └ first', '    second',
     '• Ran another', '  └ no permission', '• 完成測試', '• Running echo', '  └ not finished',
   ], [1]);
   const groups = container.querySelectorAll('details');
   expect(available).toHaveBeenLastCalledWith(true);
-  expect(groups).toHaveLength(2);
+  expect(groups).toHaveLength(1);
   expect(groups[0].open).toBe(false);
-  expect(groups[0].querySelector('summary')?.textContent).toBe('Ran npm run build');
-  expect(groups[1].textContent).toContain('shell.actions.runError');
+  expect(groups[0].querySelector('summary')?.textContent).toBe('shell.actions.runError3 calls');
+  expect(groups[0].textContent).toContain('Ran npm run build');
   expect(historyRef.current?.style.height).toBe('180px');
   expect(container.textContent).toContain('• 完成測試');
   expect(container.textContent).not.toContain('Ask Codex');
@@ -61,7 +61,7 @@ test('only completed Ran cells fold, independently of wrapping, subsequent answe
   refresh();
   expect(container.querySelector('details')?.open).toBe(true);
   expect(groups[0].textContent).toContain('  │ --production\n  └ first\n    second');
-  expect(groups[1].open).toBe(false);
+  expect(groups[0].textContent).toContain('not finished');
   fireEvent.click(groups[0].querySelector('summary')!);
   expect(groups[0].open).toBe(false);
   expect(terminal.write).not.toHaveBeenCalled();
@@ -71,12 +71,23 @@ test('only completed Ran cells fold, independently of wrapping, subsequent answe
   expect(dispose).toHaveBeenCalledTimes(5);
 });
 
-test('leave an ordinary conversation, partial command and unstructured examples in xterm', () => {
-  const { historyRef, lines, refresh } = setup(['Ran echo', '  └ example', '• Ran echo', '  │ hello', '  ']);
+test('ordinary replies and unstructured examples stay in xterm', () => {
+  const { historyRef } = setup(['Ran echo', '  └ example', '• 完成測試', '  Ran hello', '• Proposed Plan']);
   expect(historyRef.current).toBeNull();
-  lines[4] = '  └ (no output)';
+});
+
+test('a single live tool folds immediately and keeps its open state when results arrive', () => {
+  const { historyRef, lines, refresh } = setup(['› request', '⠋ Running echo', '  │ hello', '']);
+  const group = historyRef.current!.querySelector('details')!;
+  expect(group.querySelector('summary')?.textContent).toBe('1 calls');
+  expect(group.open).toBe(false);
+  group.open = true;
+  lines[1] = '• Ran echo';
+  lines[3] = '  └ hello';
   refresh();
-  expect(historyRef.current?.querySelectorAll('details')).toHaveLength(1);
+  expect(historyRef.current!.querySelector('details')).toBe(group);
+  expect(group.open).toBe(true);
+  expect(group.textContent).toContain('  └ hello');
 });
 
 test('yield to approval prompts, full-screen tools, local scrollback and terminal selection', () => {
@@ -108,23 +119,38 @@ test('long histories keep access to older lines through the original terminal', 
   expect(original).toHaveBeenCalledOnce();
 });
 
-test('collapses adjacent completed calls across tools and blank lines, keeping failures and live activity visible', () => {
+test('combine activities across progress messages but start a new summary after each user prompt', () => {
   const { container } = setup([
-    '• Called', '  └ files.read({"path":"foo"})', '    first', '', '• Explored', '  └ List src',
+    '› begin', '• Called', '  └ files.read({"path":"foo"})', '    first', '', '• Explored', '  └ List src',
     '• Searched the web for test', '• Ran build', '  └ done',
     '• 回答', '• Called server.tool(1)', '  └ ok', '• Failed download · 34ms', '  └ denied',
-    '• Calling server.tool(2)', '  └ still working', '• Called unfinished',
+    '◦ Calling server.tool(2)', '  └ still working', '• Called unfinished', '• 結果',
+    '› continue', '• Interrupted files.list', '  └ cancelled', '• 最後回覆',
   ]);
   const groups = container.querySelectorAll('details');
-  expect(groups).toHaveLength(3);
+  expect(groups).toHaveLength(2);
   expect(groups[0].open).toBe(false);
-  expect(groups[0].querySelector('summary')?.textContent).toBe('4 calls');
+  expect(groups[0].querySelector('summary')?.textContent).toBe('shell.actions.runError8 calls');
   expect(groups[0].textContent).toContain('files.read({"path":"foo"})\n    first\n\n• Explored');
-  expect(groups[1].textContent).toContain('server.tool(1)');
-  expect(groups[2].querySelector('summary')?.textContent).toContain('shell.actions.runError');
-  for (const text of ['回答', 'still working', 'unfinished']) {
+  expect(groups[0].textContent).toContain('still working');
+  expect(groups[1].querySelector('summary')?.textContent).toBe('shell.actions.runError1 calls');
+  expect(groups[1].textContent).not.toContain('server.tool');
+  for (const text of ['回答', '結果', '最後回覆', '› begin', '› continue']) {
     expect(screen.getByText(new RegExp(text)).closest('details')).toBeNull();
   }
+});
+
+test('folds a native tool list, structured custom tools, diffs, plans and failed patches', () => {
+  const { container } = setup([
+    'Tool calls (2)', '  ├ Read a.txt', '  └ Read b.txt', '• custom.lookup', '  └ details',
+    '• Edited file.txt (+1 -1)', '    1 -old', '    1 +new', '', '• Updated Plan', '  └ ✔ verify',
+    '✘ Failed to apply patch', '  └ diagnostics', '• 這是回覆', '  還有第二行',
+  ]);
+  expect(container.querySelector('summary')?.textContent).toBe('shell.actions.runError6 calls');
+  for (const text of ['b.txt', 'details', '+new', 'verify', 'diagnostics']) {
+    expect(screen.getByText(new RegExp(text.replace('+', '\\+'))).closest('details')).not.toBeNull();
+  }
+  expect(screen.getByText(/還有第二行/).closest('details')).toBeNull();
 });
 
 test('a redraw keeps expanded groups and avoids scrolling on composer-only writes', () => {

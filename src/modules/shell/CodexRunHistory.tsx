@@ -7,67 +7,86 @@ import { findCodexComposer } from '@/shared/utils';
 
 // Keep work bounded while Codex is animating. Raw scrollback remains available at the top.
 const HISTORY_ROWS = 600;
-const TOOL = /^• (?:Ran\s+\S|Called(?: |$)|Failed |Interrupted |Explored$|Tool calls\b)/;
-const SEARCH = /^• (?:Searched (?:for |page\b|the web\b)|Opened (?:https?:\/\/|page\b))/;
-const CONTINUATION = /^  (?:│(?: |$)|… \d+ earlier lines hidden$)/;
-const OUTPUT = /^  └(?: |$)/;
+// Active activities use an animated marker, completed ones use a coloured bullet.
+const MARKER = /^[•·◦●○◉◌◐◓◑◒✗✘✔✓⠁-⣿] +/u;
+const TOOL = /^(?:Ran|Running|Called|Calling|Explored|Exploring|Viewed image|Generated image|Image generation failed|Updated Plan|Applied patch|Failed to apply patch|Spawned agent|Sent input to|Closed agent)\b/;
+const SEARCH = /^(?:Browsing the web|Search(?:ed|ing) (?:for|files in|page|the web)|Open(?:ed|ing) (?:https?:\/\/|page))/;
+const FILE_ACTIVITY = /^(?:(?:Edited|Added|Deleted|Created|Reading|Read|Listed|Listing) .*(?:\(\+\d+ -\d+\)|[./\\]|\d+ files?\b)|(?:Interacted with|Waited for) `)/;
+const TOOL_LIST = /^(?:(\d+) +)?tool calls?\b(?: *[(:·] *(\d+))?/i;
+const DETAIL = /^(?:  [└├│┃╰…]|    )/;
+const TURN = /^›(?: |$)/;
 
-type Block = { row: number; text: string; details?: string; count?: number; failed?: boolean };
+type Line = { row: number; text: string };
+type Block = Line & { details?: string; count?: number; failed?: boolean };
 type History = { blocks: Block[]; truncated: boolean; height: number; fontSize: number };
 
-// Read already parsed cells. Filtering ANSI writes would break cursor positioning,
-// partial writes and resize replays. Only group completed, structured tool cells.
+// Never strip bytes from the PTY stream. Group only the parsed cells above the editor.
 function groupTools(buffer: IBuffer, start: number, end: number) {
-  const lines: { row: number; text: string }[] = [];
+  const lines: Line[] = [];
   for (let row = start; row < end; row++) {
     const line = buffer.getLine(row);
     if (!line) continue;
     const text = line.translateToString(true);
-    // ConPTY can paint adjacent rows by filling the previous one with spaces.
-    // Keep structural lines separate even when xterm reports that as a soft wrap.
+    // ConPTY pads to the right edge, so structural lines can appear soft-wrapped.
     const previous = lines.at(-1);
-    const boundary = /^(?:[•›] |  [└│…] |    )/.test(text) || previous?.text.endsWith('  ');
+    const boundary = TURN.test(text) || MARKER.test(text) || DETAIL.test(text) || previous?.text.endsWith('  ');
     if (line.isWrapped && previous && !boundary) previous.text += text;
     else lines.push({ row, text });
   }
   for (const line of lines) line.text = line.text.trimEnd();
+
   const blocks: Block[] = [];
-  let plain = 0;
-  const flush = (until: number) => {
-    if (until > plain) {
-      blocks.push({ row: lines[plain].row, text: lines.slice(plain, until).map(line => line.text).join('\n') });
-    }
+  let turn = start;
+  let tools: Block | undefined;
+  let plain: Line[] = [];
+  const flush = () => {
+    // A hidden activity often leaves a blank line on both sides of its old position.
+    while (plain.length && !plain.at(-1)?.text) plain.pop();
+    if (plain.length) blocks.push({ row: plain[0].row, text: plain.map(line => line.text).join('\n') });
+    plain = [];
   };
   for (let i = 0; i < lines.length; i++) {
     const { row, text } = lines[i];
-    const search = SEARCH.test(text);
-    if (!search && !TOOL.test(text)) continue;
+    if (TURN.test(text)) {
+      turn = row;
+      tools = undefined;
+    }
+    const title = text.replace(MARKER, '');
+    const list = title.trimStart().match(TOOL_LIST);
+    const hasTree = /^  [└├│╰]/.test(lines[i + 1]?.text ?? '');
+    const bullet = title !== text ? buffer.getLine(row)?.getCell(0) : undefined;
+    const red = bullet?.isFgPalette() && [1, 9].includes(bullet.getFgColor());
+    const failed = /^(?:Failed|Interrupted)\b/.test(title);
+    const activity = title !== text && (TOOL.test(title) || SEARCH.test(title) || FILE_ACTIVITY.test(title) || hasTree ||
+      (failed && (red || / · \d+ms$|[\w-]\.[\w-]+|\(.*\)/.test(title))));
+    if (!activity && !(list && (title !== text || hasTree || list[1] || list[2] || lines[i + 1]?.text.startsWith('  ')))) {
+      if (text || plain.at(-1)?.text) plain.push(lines[i]);
+      continue;
+    }
+
     let next = i + 1;
-    if (!search) {
-      while (next < lines.length && CONTINUATION.test(lines[next].text)) next++;
-      if (next === lines.length || !OUTPUT.test(lines[next].text)) continue;
-      next++;
-      while (next < lines.length && lines[next].text.startsWith('    ')) next++;
+    // Calls need not have a result yet. Include multi-line commands, output, diff
+    // hunks and indented native Tool calls lists, stopping at conversation text.
+    while (next < lines.length) {
+      const value = lines[next].text;
+      if (DETAIL.test(value) || (list && value.startsWith('  ')) ||
+          (!value && DETAIL.test(lines[next + 1]?.text ?? ''))) next++;
+      else break;
     }
     const details = lines.slice(i, next).map(line => line.text).join('\n');
-    const bullet = buffer.getLine(row)?.getCell(0);
-    const red = bullet?.isFgPalette() && [1, 9].includes(bullet.getFgColor());
-    const failed = red || /^• (?:Failed|Interrupted) |^(?:  └ |    )(?:error|failed|fatal)\b|\bexit(?:ed with code)? [1-9]/im.test(details);
-    const last = blocks.at(-1);
-    // Keep failures visible by name. Blank spacing between successful calls is part of the group.
-    if (last?.count && !last.failed && !failed && lines.slice(plain, i).every(line => !line.text.trim())) {
-      last.count++;
-      last.details += '\n'.repeat(i - plain + 1) + details;
-    } else {
-      flush(i);
-      blocks.push({ row, text: text.slice(2), details, count: 1, failed });
+    if (!tools) {
+      flush();
+      // Use the turn as identity so Running -> Ran and new results keep disclosure state.
+      tools = { row: turn, text: '', count: 0, details: '' };
+      blocks.push(tools);
     }
-    plain = next;
+    tools.count = (tools.count ?? 0) + (Number(list?.[1] ?? list?.[2]) || 1);
+    tools.details += (tools.details ? '\n\n' : '') + details;
+    tools.failed ||= red || failed || /^(?:✗|✘)|^(?:  └ |    )(?:error|failed|fatal)\b|\bexit(?:ed with code)? [1-9]/im.test(details);
     i = next - 1;
   }
-  if (blocks.length === 0) return null;
-  flush(lines.length);
-  return blocks;
+  flush();
+  return blocks.some(block => block.count) ? blocks : null;
 }
 
 function readHistory(terminal: Terminal): History | null {
@@ -192,7 +211,7 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
       )}
       {history.blocks.map(block => block.details ? (
         <details
-          key={`${block.row}:${block.text}`}
+          key={`tools:${block.row}`}
           className="my-1 rounded-md border border-border bg-muted/50"
           onToggle={({ currentTarget: details }) => {
             const pane = historyRef.current;
@@ -211,7 +230,7 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
             onMouseDown={event => event.preventDefault()}
           >
             {block.failed && <span className="mr-1 text-destructive">{t('shell.actions.runError')}</span>}
-            {block.count && block.count > 1 ? t('shell.actions.toolCalls', { count: block.count }) : block.text}
+            {t('shell.actions.toolCalls', { count: block.count })}
           </summary>
           <div className="whitespace-pre-wrap border-t border-border p-2">{block.details}</div>
         </details>
