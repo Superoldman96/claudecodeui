@@ -1,3 +1,4 @@
+import type { Terminal } from '@xterm/xterm';
 import { clsx, type ClassValue } from 'clsx';
 import type { i18n as I18n } from 'i18next';
 import { twMerge } from 'tailwind-merge';
@@ -23,6 +24,31 @@ export const IS_PLATFORM = import.meta.env?.VITE_IS_PLATFORM === 'true';
  */
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+// ---------------------------
+
+//----------------- CODEX TERMINAL ------------
+
+/** Locate the active inline Codex editor for history layout and click-to-edit. Rows are buffer coordinates. */
+export function findCodexComposer(terminal: Terminal) {
+  const buffer = terminal.buffer.active;
+  if (buffer.type !== 'normal' || buffer.viewportY !== buffer.baseY || terminal.hasSelection()) return null;
+  const cursor = buffer.baseY + buffer.cursorY;
+  const textAt = (row: number) => buffer.getLine(row)?.translateToString(true) ?? '';
+  const rule = /^\s*─{6,}\s*$/;
+  let top = cursor - 1;
+  while (top >= buffer.baseY && !rule.test(textAt(top))) top--;
+  if (top < buffer.baseY) return null;
+  const marker = textAt(top + 1).match(/^(\s*)›(?: |$)/);
+  if (!marker) return null;
+  let bottom = cursor + 1;
+  while (bottom < buffer.length && !rule.test(textAt(bottom))) {
+    if (/esc to cancel|enter to select/i.test(textAt(bottom))) return null;
+    bottom++;
+  }
+  if (bottom === buffer.length) return null;
+  return { top, bottom, cursor, startColumn: marker[1].length + 2 };
 }
 
 // ---------------------------

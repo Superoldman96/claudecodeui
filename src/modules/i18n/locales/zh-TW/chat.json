@@ -228,7 +228,9 @@
     },
     "actions": {
       "showOriginal": "顯示原始終端機輸出",
-      "foldRuns": "摺疊 Ran 執行紀錄",
+      "foldRuns": "摺疊工具呼叫紀錄",
+      "tools": "工具",
+      "toolCalls": "{{count}} 次工具呼叫",
       "olderRuns": "在原始終端機查看更早的紀錄",
       "runError": "錯誤",
       "disconnect": "中斷連線",

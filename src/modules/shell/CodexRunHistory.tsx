@@ -3,19 +3,21 @@ import type { RefObject } from 'react';
 import type { IBuffer, Terminal } from '@xterm/xterm';
 import { useTranslation } from 'react-i18next';
 
+import { findCodexComposer } from '@/shared/utils';
+
 // Keep work bounded while Codex is animating. Raw scrollback remains available at the top.
 const HISTORY_ROWS = 600;
-const RUN = /^• Ran\s+\S/;
+const TOOL = /^• (?:Ran\s+\S|Called(?: |$)|Failed |Interrupted |Explored$|Tool calls\b)/;
+const SEARCH = /^• (?:Searched (?:for |page\b|the web\b)|Opened (?:https?:\/\/|page\b))/;
 const CONTINUATION = /^  │(?: |$)/;
 const OUTPUT = /^  └(?: |$)/;
-const RULE = /^\s*─{6,}\s*$/;
 
-type Block = { row: number; text: string; details?: string; failed?: boolean };
+type Block = { row: number; text: string; details?: string; count?: number; failed?: boolean };
 type History = { blocks: Block[]; truncated: boolean; height: number; fontSize: number };
 
 // Read already parsed cells. Filtering ANSI writes would break cursor positioning,
-// partial writes and resize replays. Only group completed, structured exec cells.
-function groupRuns(buffer: IBuffer, start: number, end: number) {
+// partial writes and resize replays. Only group completed, structured tool cells.
+function groupTools(buffer: IBuffer, start: number, end: number) {
   const lines: { row: number; text: string }[] = [];
   for (let row = start; row < end; row++) {
     const line = buffer.getLine(row);
@@ -33,19 +35,30 @@ function groupRuns(buffer: IBuffer, start: number, end: number) {
   };
   for (let i = 0; i < lines.length; i++) {
     const { row, text } = lines[i];
-    if (!RUN.test(text)) continue;
+    const search = SEARCH.test(text);
+    if (!search && !TOOL.test(text)) continue;
     let next = i + 1;
-    while (next < lines.length && CONTINUATION.test(lines[next].text)) next++;
-    if (next === lines.length || !OUTPUT.test(lines[next].text)) continue;
-    next++;
-    while (next < lines.length && lines[next].text.startsWith('    ')) next++;
-    flush(i);
-    const details = lines.slice(i + 1, next).map(line => line.text).join('\n');
-    // Codex marks failed commands with a red bullet. Preserve that cue in the summary.
+    if (search) {
+      while (next < lines.length && /^  \S/.test(lines[next].text)) next++;
+    } else {
+      while (next < lines.length && CONTINUATION.test(lines[next].text)) next++;
+      if (next === lines.length || !OUTPUT.test(lines[next].text)) continue;
+      next++;
+      while (next < lines.length && lines[next].text.startsWith('    ')) next++;
+    }
+    const details = lines.slice(i, next).map(line => line.text).join('\n');
     const bullet = buffer.getLine(row)?.getCell(0);
     const red = bullet?.isFgPalette() && [1, 9].includes(bullet.getFgColor());
-    const failed = red || /^(?:  └ |    )(?:error|failed|fatal)\b|\bexit(?:ed with code)? [1-9]/im.test(details);
-    blocks.push({ row, text: text.slice(2), details, failed });
+    const failed = red || /^• (?:Failed|Interrupted) |^(?:  └ |    )(?:error|failed|fatal)\b|\bexit(?:ed with code)? [1-9]/im.test(details);
+    const last = blocks.at(-1);
+    // Keep failures visible by name. Blank spacing between successful calls is part of the group.
+    if (last?.count && !last.failed && !failed && lines.slice(plain, i).every(line => !line.text.trim())) {
+      last.count++;
+      last.details += '\n'.repeat(i - plain + 1) + details;
+    } else {
+      flush(i);
+      blocks.push({ row, text: text.slice(2), details, count: 1, failed });
+    }
     plain = next;
     i = next - 1;
   }
@@ -56,29 +69,29 @@ function groupRuns(buffer: IBuffer, start: number, end: number) {
 
 function readHistory(terminal: Terminal): History | null {
   const buffer = terminal.buffer.active;
-  // Full-screen Codex owns scrolling and activity groups. Inline Codex leaves
-  // prior rows in xterm. Never paint over a pager, scrolled viewport or selection.
-  if (buffer.type !== 'normal' || buffer.viewportY !== buffer.baseY || terminal.hasSelection()) return null;
+  const composer = findCodexComposer(terminal);
   const screen = terminal.element?.querySelector<HTMLElement>('.xterm-screen');
-  if (!screen?.clientHeight) return null;
-  const cursor = buffer.baseY + buffer.cursorY;
-  const textAt = (row: number) => buffer.getLine(row)?.translateToString(true) ?? '';
-  // Both rules and the composer marker must still surround the live cursor.
-  // When an approval/menu replaces the composer, give the entire pane back to xterm.
-  let top = cursor - 1;
-  while (top > buffer.baseY && !RULE.test(textAt(top))) top--;
-  if (top <= buffer.baseY || !/^\s*›(?: |$)/.test(textAt(top + 1))) return null;
-  let bottom = cursor + 1;
-  while (bottom < buffer.length && !RULE.test(textAt(bottom))) bottom++;
-  if (bottom === buffer.length) return null;
+  if (!composer || composer.top === buffer.baseY || !screen?.clientHeight) return null;
+  const { top } = composer;
   const start = Math.max(0, top - HISTORY_ROWS);
-  const blocks = groupRuns(buffer, start, top);
+  const blocks = groupTools(buffer, start, top);
   if (!blocks) return null;
   return {
     blocks, truncated: start > 0,
     height: (top - buffer.baseY) * screen.clientHeight / terminal.rows,
     fontSize: terminal.options.fontSize ?? 14,
   };
+}
+
+function sameHistory(previous: History | null, next: History | null) {
+  if (!previous || !next) return previous === next;
+  return previous.height === next.height && previous.fontSize === next.fontSize &&
+    previous.truncated === next.truncated && previous.blocks.length === next.blocks.length &&
+    previous.blocks.every((block, index) => {
+      const other = next.blocks[index];
+      return block.row === other.row && block.text === other.text && block.details === other.details &&
+        block.count === other.count && block.failed === other.failed;
+    });
 }
 
 type CodexRunHistoryProps = {
@@ -100,13 +113,33 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
     const terminal = terminalRef.current;
     if (!terminal) return;
     let frame = 0;
+    let previous: History | null = null;
+    let clearTimer: number | undefined;
+    const publish = (next: History | null) => {
+      if (sameHistory(previous, next)) return;
+      previous = next;
+      if (!next) follow.current = true;
+      setHistory(next);
+    };
     const refresh = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
         frame = 0;
         const next = readHistory(terminal);
-        if (!next) follow.current = true;
-        setHistory(next);
+        const buffer = terminal.buffer.active;
+        // A split clear/redraw can leave a blank cursor row for one paint. Never wait on
+        // a real prompt, user selection, scrollback, or a change of buffer.
+        if (!next && previous && buffer.type === 'normal' && buffer.viewportY === buffer.baseY &&
+            !terminal.hasSelection() && !buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true).trim()) {
+          clearTimer ??= window.setTimeout(() => {
+            clearTimer = undefined;
+            publish(readHistory(terminal));
+          }, 100);
+          return;
+        }
+        window.clearTimeout(clearTimer);
+        clearTimer = undefined;
+        publish(next);
       });
     };
     // A cursor blink or typed character usually repaints only the composer.
@@ -121,6 +154,7 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
+      window.clearTimeout(clearTimer);
       for (const listener of listeners) listener.dispose();
     };
   }, [terminalRef]);
@@ -128,12 +162,14 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
   const available = Boolean(history);
   useLayoutEffect(() => {
     onAvailable(available);
-    return () => onAvailable(false);
   }, [available, onAvailable]);
+  useLayoutEffect(() => () => onAvailable(false), [onAvailable]);
 
   useLayoutEffect(() => {
     const pane = historyRef.current;
-    if (pane && follow.current) pane.scrollTop = pane.scrollHeight;
+    if (pane && follow.current && pane.scrollHeight - pane.clientHeight > pane.scrollTop) {
+      pane.scrollTop = pane.scrollHeight;
+    }
   }, [history, historyRef]);
 
   if (!history) return null;
@@ -172,9 +208,9 @@ export default function CodexRunHistory({ terminalRef, historyRef, onShowOrigina
             onMouseDown={event => event.preventDefault()}
           >
             {block.failed && <span className="mr-1 text-destructive">{t('shell.actions.runError')}</span>}
-            {block.text}
+            {block.count && block.count > 1 ? t('shell.actions.toolCalls', { count: block.count }) : block.text}
           </summary>
-          <div className="whitespace-pre-wrap border-t border-border p-2">{block.text}{'\n'}{block.details}</div>
+          <div className="whitespace-pre-wrap border-t border-border p-2">{block.details}</div>
         </details>
       ) : (
         <div key={block.row} className="whitespace-pre-wrap">{block.text}</div>

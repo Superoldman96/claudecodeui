@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 import CodexRunHistory from '@/modules/shell/CodexRunHistory';
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, options?: { count: number }) => options ? `${options.count} calls` : key }) }));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -23,7 +23,7 @@ function setup(rows: string[], wrapped: number[] = []) {
     type: 'normal', viewportY: 0, baseY: 0, cursorY: rows.length + 1, length: lines.length,
     getLine: (index: number) => ({
       translateToString: () => lines[index], isWrapped: wrapped.includes(index),
-      getCell: () => ({ isFgPalette: () => index === 5, getFgColor: () => 1 }),
+      getCell: () => ({ isFgPalette: () => lines[index] === '• Ran another', getFgColor: () => 1 }),
     }),
   };
   const dispose = vi.fn();
@@ -106,4 +106,46 @@ test('long histories keep access to older lines through the original terminal', 
   const { original } = setup([...Array(605).fill('old'), '• Ran demo', '  └ output']);
   fireEvent.click(screen.getByRole('button', { name: 'shell.actions.olderRuns' }));
   expect(original).toHaveBeenCalledOnce();
+});
+
+test('collapses adjacent completed calls across tools and blank lines, keeping failures and live activity visible', () => {
+  const { container } = setup([
+    '• Called', '  └ files.read({"path":"foo"})', '    first', '', '• Explored', '  └ List src',
+    '• Searched the web for test', '• Ran build', '  └ done',
+    '• 回答', '• Called server.tool(1)', '  └ ok', '• Failed download · 34ms', '  └ denied',
+    '• Calling server.tool(2)', '  └ still working', '• Called unfinished',
+  ]);
+  const groups = container.querySelectorAll('details');
+  expect(groups).toHaveLength(3);
+  expect(groups[0].open).toBe(false);
+  expect(groups[0].querySelector('summary')?.textContent).toBe('4 calls');
+  expect(groups[0].textContent).toContain('files.read({"path":"foo"})\n    first\n\n• Explored');
+  expect(groups[1].textContent).toContain('server.tool(1)');
+  expect(groups[2].querySelector('summary')?.textContent).toContain('shell.actions.runError');
+  for (const text of ['回答', 'still working', 'unfinished']) {
+    expect(screen.getByText(new RegExp(text)).closest('details')).toBeNull();
+  }
+});
+
+test('a redraw keeps expanded groups and avoids scrolling on composer-only writes', () => {
+  const { container, lines, buffer, refresh, historyRef, available } = setup(['• Called db.query()', '  └ result']);
+  const group = container.querySelector('details')!;
+  group.open = true;
+  const scroll = vi.fn();
+  Object.defineProperties(historyRef.current!, { scrollTop: { get: () => 0, set: scroll }, scrollHeight: { value: 500 } });
+  lines[buffer.cursorY] = '› 中文';
+  refresh();
+  lines[buffer.cursorY] = '';
+  refresh();
+  lines[buffer.cursorY] = '› 中文，';
+  refresh();
+  act(() => { vi.advanceTimersByTime(120); });
+  expect(scroll).not.toHaveBeenCalled();
+  expect(container.querySelector('details')).toBe(group);
+  expect(group.open).toBe(true);
+  expect(available.mock.calls).toEqual([[false], [true]]);
+  lines[buffer.cursorY] = '';
+  refresh();
+  act(() => { vi.advanceTimersByTime(120); });
+  expect(historyRef.current).toBeNull();
 });

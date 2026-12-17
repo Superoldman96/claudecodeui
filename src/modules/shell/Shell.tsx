@@ -329,6 +329,7 @@ export default function Shell({
         disableRestart={isRestarting || !isInitialized}
         foldRuns={foldRuns}
         onToggleRuns={shellProvider === 'codex' && (hasRunHistory || !foldRuns) ? () => setFoldRuns(value => !value) : undefined}
+        toolsLabel={t('shell.actions.tools')}
         toggleRunsLabel={t(foldRuns ? 'shell.actions.showOriginal' : 'shell.actions.foldRuns')}
         showBypassToggle={shellProvider === 'claude'}
         bypassEnabled={bypassPermissions}

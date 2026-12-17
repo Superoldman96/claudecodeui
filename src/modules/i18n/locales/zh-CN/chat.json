@@ -238,7 +238,9 @@
     },
     "actions": {
       "showOriginal": "显示原始终端输出",
-      "foldRuns": "折叠 Ran 执行记录",
+      "foldRuns": "折叠工具调用记录",
+      "tools": "工具",
+      "toolCalls": "{{count}} 次工具调用",
       "olderRuns": "在原始终端查看更早的记录",
       "runError": "错误",
       "disconnect": "断开连接",

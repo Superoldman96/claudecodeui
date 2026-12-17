@@ -21,6 +21,7 @@ type ShellHeaderProps = {
   foldRuns: boolean;
   onToggleRuns?: () => void;
   toggleRunsLabel: string;
+  toolsLabel: string;
   showBypassToggle: boolean;
   bypassEnabled: boolean;
   onToggleBypass: () => void;
@@ -50,6 +51,7 @@ export default function ShellHeader({
   foldRuns,
   onToggleRuns,
   toggleRunsLabel,
+  toolsLabel,
   showBypassToggle,
   bypassEnabled,
   onToggleBypass,
@@ -85,7 +87,7 @@ export default function ShellHeader({
               className="inline-flex h-10 items-center gap-1 rounded-md border border-input px-2 text-xs font-medium aria-pressed:bg-muted aria-pressed:text-primary sm:h-8"
             >
               {foldRuns ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />}
-              Ran
+              {toolsLabel}
             </button>
           )}
           {showBypassToggle && (

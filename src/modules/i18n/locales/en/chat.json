@@ -324,7 +324,9 @@
     },
     "actions": {
       "showOriginal": "Show original terminal output",
-      "foldRuns": "Collapse Ran commands",
+      "foldRuns": "Collapse tool calls",
+      "tools": "Tools",
+      "toolCalls": "{{count}} tool calls",
       "olderRuns": "View older history in the original terminal",
       "runError": "Error",
       "disconnect": "Disconnect",
