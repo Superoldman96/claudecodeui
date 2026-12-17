@@ -2,7 +2,7 @@ import { AppError } from '@/shared/utils.js';
 
 type PluginManifest = Record<string, unknown> & {
   name: string;
-  dirName?: string;
+  bundled?: boolean;
   enabled?: boolean;
   server?: unknown;
 };
@@ -14,7 +14,6 @@ type PluginDependencies = {
   readConfig(): PluginConfig;
   saveConfig(config: PluginConfig): void;
   getPluginDirectory(pluginName: string): string | null;
-  getPluginsDirectory(): string;
   resolveAsset(pluginName: string, assetPath: string): string | null;
   assetIsFile(assetPath: string): boolean;
   contentType(assetPath: string): string;
@@ -25,7 +24,6 @@ type PluginDependencies = {
   stopServer(pluginName: string): Promise<void>;
   getServerPort(pluginName: string): number | undefined;
   isServerRunning(pluginName: string): boolean;
-  joinPath(...parts: string[]): string;
   logError(message: string, error: unknown): void;
 };
 
@@ -54,6 +52,15 @@ function normalizePluginManifest(value: unknown): PluginManifest {
 
 /** Creates plugin-management workflows around loader and process adapters. */
 export function createPluginsService(dependencies: PluginDependencies) {
+  function assertMutable(pluginName: string) {
+    validatePluginName(pluginName);
+    if (dependencies.scanPlugins().some(plugin => plugin.name === pluginName && plugin.bundled)) {
+      throw new AppError('Bundled plugins can only be enabled or disabled', {
+        code: 'PLUGIN_BUNDLED', statusCode: 409,
+      });
+    }
+  }
+
   async function startServerIfAvailable(plugin: PluginManifest): Promise<void> {
     if (!plugin.server || dependencies.isServerRunning(plugin.name)) return;
     const pluginDirectory = dependencies.getPluginDirectory(plugin.name);
@@ -114,7 +121,7 @@ export function createPluginsService(dependencies: PluginDependencies) {
       return { success: true, plugin };
     },
     async update(pluginName: string) {
-      validatePluginName(pluginName);
+      assertMutable(pluginName);
       const wasRunning = dependencies.isServerRunning(pluginName);
       if (wasRunning) await dependencies.stopServer(pluginName);
       let updatedManifest: unknown;
@@ -142,17 +149,15 @@ export function createPluginsService(dependencies: PluginDependencies) {
         const plugin = this.getManifest(pluginName);
         if (!plugin.server) throw new AppError('Plugin server is not running', { code: 'PLUGIN_SERVER_UNAVAILABLE', statusCode: 503 });
         if (!plugin.enabled) throw new AppError('Plugin is disabled', { code: 'PLUGIN_DISABLED', statusCode: 503 });
-        const pluginDirectory = dependencies.joinPath(
-          dependencies.getPluginsDirectory(),
-          plugin.dirName ?? plugin.name,
-        );
+        const pluginDirectory = dependencies.getPluginDirectory(pluginName);
+        if (!pluginDirectory) throw new AppError('Plugin not found', { code: 'PLUGIN_NOT_FOUND', statusCode: 404 });
         port = await dependencies.startServer(pluginName, pluginDirectory, plugin.server);
       }
       const secrets = dependencies.readConfig()[pluginName]?.secrets ?? {};
       return { port, secrets };
     },
     async uninstall(pluginName: string) {
-      validatePluginName(pluginName);
+      assertMutable(pluginName);
       if (dependencies.isServerRunning(pluginName)) await dependencies.stopServer(pluginName);
       await dependencies.uninstall(pluginName);
       return { success: true, name: pluginName };

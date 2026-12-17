@@ -1360,6 +1360,8 @@ export type Plugin = {
   toolRenderers?: string[];
   enabled: boolean;
   serverRunning: boolean;
+  /** Distributed with CloudCLI. Only the enable switch is managed by the user. */
+  bundled?: boolean;
   dirName: string;
   repoUrl: string | null;
 };

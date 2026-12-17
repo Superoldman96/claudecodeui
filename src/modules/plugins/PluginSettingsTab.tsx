@@ -254,7 +254,7 @@ function PluginCard({
                   v{plugin.version}
                 </span>
                 <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                  {t('pluginSettings.tab')}
+                  {t(plugin.bundled ? 'pluginSettings.bundled' : 'pluginSettings.tab')}
                 </span>
                 <ServerDot running={!!plugin.serverRunning} t={t} />
               </div>
@@ -263,7 +263,7 @@ function PluginCard({
                   {description}
                 </p>
               )}
-              <div className="mt-1 flex items-center gap-3">
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 {plugin.author && (
                   <span className="text-xs text-muted-foreground/60">
                     {plugin.author}
@@ -274,7 +274,7 @@ function PluginCard({
                     href={plugin.repoUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-muted-foreground/60 transition-colors hover:text-foreground"
+                    className="inline-flex min-w-0 items-center gap-1 text-xs text-muted-foreground/60 transition-colors hover:text-foreground"
                   >
                     <GitBranch className="h-3 w-3" />
                     <span className="max-w-[200px] truncate">
@@ -288,38 +288,42 @@ function PluginCard({
 
           {/* Controls */}
           <div className="flex flex-shrink-0 items-center gap-2">
-            <button
-              onClick={onUpdate}
-              disabled={updating || !plugin.repoUrl}
-              title={plugin.repoUrl ? t('pluginSettings.pullLatest') : t('pluginSettings.noGitRemote')}
-              aria-label={t('pluginSettings.pullLatest')}
-              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
-            >
-              {updating ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
-              )}
-            </button>
+            {!plugin.bundled && (
+              <>
+                <button
+                  onClick={onUpdate}
+                  disabled={updating || !plugin.repoUrl}
+                  title={plugin.repoUrl ? t('pluginSettings.pullLatest') : t('pluginSettings.noGitRemote')}
+                  aria-label={t('pluginSettings.pullLatest')}
+                  className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                >
+                  {updating ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                </button>
 
-            <button
-              onClick={onUninstall}
-              title={confirmingUninstall ? t('pluginSettings.confirmUninstall') : t('pluginSettings.uninstallPlugin')}
-              aria-label={t('pluginSettings.uninstallPlugin')}
-              className={`rounded p-1.5 transition-colors ${confirmingUninstall
-                ? 'bg-red-50 text-red-500 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/30'
-                : 'text-muted-foreground hover:bg-muted hover:text-red-500'
-                }`}
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+                <button
+                  onClick={onUninstall}
+                  title={confirmingUninstall ? t('pluginSettings.confirmUninstall') : t('pluginSettings.uninstallPlugin')}
+                  aria-label={t('pluginSettings.uninstallPlugin')}
+                  className={`rounded p-1.5 transition-colors ${confirmingUninstall
+                    ? 'bg-red-50 text-red-500 hover:bg-red-100 dark:bg-red-900/20 dark:hover:bg-red-900/30'
+                    : 'text-muted-foreground hover:bg-muted hover:text-red-500'
+                    }`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
 
             <ToggleSwitch checked={plugin.enabled} onChange={onToggle} ariaLabel={`${plugin.enabled ? t('pluginSettings.disable') : t('pluginSettings.enable')} ${name}`} />
           </div>
         </div>
 
         {/* Confirm uninstall banner */}
-        {confirmingUninstall && (
+        {!plugin.bundled && confirmingUninstall && (
           <div className="mt-3 flex items-center justify-between gap-3 rounded border border-red-200 bg-red-50 px-3 py-2 dark:border-red-800/50 dark:bg-red-950/30">
             <span className="text-sm text-red-600 dark:text-red-400">
               {t('pluginSettings.confirmUninstallMessage', { name })}

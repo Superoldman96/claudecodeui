@@ -2,6 +2,7 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { fileURLToPath } from 'node:url';
 
 import { spawn } from 'cross-spawn';
 
@@ -11,6 +12,9 @@ import {
 
 const PLUGINS_DIR = path.join(os.homedir(), '.claude-code-ui', 'plugins');
 const PLUGINS_CONFIG_PATH = path.join(os.homedir(), '.claude-code-ui', 'plugins.json');
+
+// Resolved relative to the module in both the source checkout and dist-server.
+const BUNDLED_TERMINAL_DIR = fileURLToPath(new URL('../../../plugins/web-terminal', import.meta.url));
 
 const REQUIRED_MANIFEST_FIELDS = ['name', 'displayName', 'entry'];
 
@@ -157,6 +161,7 @@ function runBuildIfNeeded(dir, packageJsonPath, onSuccess, onError) {
   });
 }
 
+/** Used by the plugin service and process manager. User installations take precedence. */
 export function scanPlugins() {
   const pluginsDir = getPluginsDir();
   const config = getPluginsConfig();
@@ -164,32 +169,38 @@ export function scanPlugins() {
 
   let entries;
   try {
-    entries = fs.readdirSync(pluginsDir, { withFileTypes: true });
+    entries = fs.readdirSync(pluginsDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && !entry.name.startsWith('.tmp-'))
+      .map(entry => path.join(pluginsDir, entry.name));
   } catch {
-    return plugins;
+    entries = [];
   }
-
+  entries.push(BUNDLED_TERMINAL_DIR);
   const seenNames = new Set();
 
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    // Skip transient temp directories from in-progress installs
-    if (entry.name.startsWith('.tmp-')) continue;
-
-    const manifestPath = path.join(pluginsDir, entry.name, 'manifest.json');
+  for (const directory of entries) {
+    const bundled = directory === BUNDLED_TERMINAL_DIR;
+    const dirName = path.basename(directory);
+    const manifestPath = path.join(directory, 'manifest.json');
     if (!fs.existsSync(manifestPath)) continue;
 
     try {
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
       const validation = validateManifest(manifest);
       if (!validation.valid) {
-        console.warn(`[Plugins] Skipping ${entry.name}: ${validation.error}`);
+        console.warn(`[Plugins] Skipping ${dirName}: ${validation.error}`);
         continue;
       }
 
+      // Only register a complete build of the known plugin. A manifest in a
+      // user's plugin folder can never mark itself as bundled.
+      if (bundled && (manifest.name !== 'web-terminal' || !manifest.server
+        || !fs.existsSync(path.join(directory, manifest.entry))
+        || !fs.existsSync(path.join(directory, manifest.server)))) continue;
+
       // Skip duplicate manifest names
       if (seenNames.has(manifest.name)) {
-        console.warn(`[Plugins] Skipping ${entry.name}: duplicate plugin name "${manifest.name}"`);
+        if (!bundled) console.warn(`[Plugins] Skipping ${dirName}: duplicate plugin name "${manifest.name}"`);
         continue;
       }
       seenNames.add(manifest.name);
@@ -197,7 +208,7 @@ export function scanPlugins() {
       // Try to read git remote URL
       let repoUrl = null;
       try {
-        const gitConfigPath = path.join(pluginsDir, entry.name, '.git', 'config');
+        const gitConfigPath = path.join(directory, '.git', 'config');
         if (fs.existsSync(gitConfigPath)) {
           const gitConfig = fs.readFileSync(gitConfigPath, 'utf-8');
           const match = gitConfig.match(/url\s*=\s*(.+)/);
@@ -227,21 +238,24 @@ export function scanPlugins() {
         permissions: manifest.permissions || [],
         toolRenderers: manifest.toolRenderers || [],
         enabled: config[manifest.name]?.enabled !== false, // enabled by default
-        dirName: entry.name,
-        repoUrl,
+        dirName,
+        bundled,
+        repoUrl: bundled ? 'https://github.com/cloudcli-ai/cloudcli-plugin-terminal' : repoUrl,
       });
     } catch (err) {
-      console.warn(`[Plugins] Failed to read manifest for ${entry.name}:`, err.message);
+      console.warn(`[Plugins] Failed to read manifest for ${dirName}:`, err.message);
     }
   }
 
   return plugins;
 }
 
-export function getPluginDir(name) {
+/** Resolves assets and process working directories. Mutations may only target user installs. */
+export function getPluginDir(name, userOnly = false) {
   const plugins = scanPlugins();
   const plugin = plugins.find(p => p.name === name);
   if (!plugin) return null;
+  if (plugin.bundled) return userOnly ? null : BUNDLED_TERMINAL_DIR;
   return path.join(getPluginsDir(), plugin.dirName);
 }
 
@@ -394,7 +408,7 @@ export function installPluginFromGit(url) {
 
 export function updatePluginFromGit(name) {
   return new Promise((resolve, reject) => {
-    const pluginDir = getPluginDir(name);
+    const pluginDir = getPluginDir(name, true);
     if (!pluginDir) {
       return reject(new Error(`Plugin "${name}" not found`));
     }
@@ -462,7 +476,7 @@ export function updatePluginFromGit(name) {
 }
 
 export async function uninstallPlugin(name) {
-  const pluginDir = getPluginDir(name);
+  const pluginDir = getPluginDir(name, true);
   if (!pluginDir) {
     throw new Error(`Plugin "${name}" not found`);
   }
@@ -484,8 +498,12 @@ export async function uninstallPlugin(name) {
     }
   }
 
-  // Remove from config
+  // Removing a user copy must not silently enable the bundled fallback.
   const config = getPluginsConfig();
-  delete config[name];
+  if (scanPlugins().some(plugin => plugin.name === name && plugin.bundled)) {
+    config[name] = { enabled: false };
+  } else {
+    delete config[name];
+  }
   savePluginsConfig(config);
 }

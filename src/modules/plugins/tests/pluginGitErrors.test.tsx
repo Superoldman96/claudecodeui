@@ -69,6 +69,21 @@ describe('Settings > Plugins shows why a git install or update failed', () => {
     vi.unstubAllGlobals();
   });
 
+  it('offers one enable switch and no Git or removal controls for the bundled terminal', async () => {
+    const terminal = {
+      ...installedPlugin, name: 'web-terminal', displayName: 'Terminal', bundled: true,
+      repoUrl: 'https://github.com/cloudcli-ai/cloudcli-plugin-terminal',
+    };
+    stubPluginsApi({ '/api/plugins': { status: 200, body: { plugins: [terminal] } } });
+    renderPluginSettings();
+
+    expect(await screen.findByRole('checkbox', { name: 'Disable Terminal' })).toBeTruthy();
+    expect(screen.getByText('Built in')).toBeTruthy();
+    expect(screen.getAllByText('Terminal')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Pull latest from git' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Uninstall plugin' })).toBeNull();
+  });
+
   it('shows the message of a failed install and keeps the settings view', async () => {
     stubPluginsApi({
       '/api/plugins': { status: 200, body: { plugins: [] } },

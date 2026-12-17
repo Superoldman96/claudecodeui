@@ -8,13 +8,13 @@ type Dependencies = Parameters<typeof createPluginsService>[0];
 function dependencies(overrides: Partial<Dependencies> = {}): Dependencies {
   return {
     scanPlugins: () => [], readConfig: () => ({}), saveConfig: () => undefined,
-    getPluginDirectory: () => null, getPluginsDirectory: () => '/plugins',
+    getPluginDirectory: () => null,
     resolveAsset: () => null, assetIsFile: () => false, contentType: () => 'text/plain',
     install: async () => ({ name: 'plugin', dirName: 'plugin' }),
     update: async () => ({ name: 'plugin', dirName: 'plugin' }),
     uninstall: async () => undefined, startServer: async () => 4000,
     stopServer: async () => undefined, getServerPort: () => undefined,
-    isServerRunning: () => false, joinPath: (...parts) => parts.join('/'),
+    isServerRunning: () => false,
     logError: () => undefined, ...overrides,
   };
 }
@@ -56,4 +56,37 @@ test('setEnabled persists configuration and starts an enabled plugin server', as
   }));
   await service.setEnabled('demo', true);
   assert.deepEqual(operations, ['save', 'start']);
+});
+
+test('a bundled terminal can be toggled but cannot be pulled or uninstalled', async () => {
+  const operations: string[] = [];
+  const service = createPluginsService(dependencies({
+    scanPlugins: () => [{ name: 'web-terminal', bundled: true, enabled: true, server: 'dist/server.js' }],
+    isServerRunning: () => true,
+    stopServer: async () => { operations.push('stop'); },
+    saveConfig: (config) => { operations.push(String(config['web-terminal'].enabled)); },
+    update: async () => { operations.push('pull'); },
+    uninstall: async () => { operations.push('remove'); },
+  }));
+  assert.equal(service.list().plugins[0].bundled, true);
+  await assert.rejects(service.update('web-terminal'), { code: 'PLUGIN_BUNDLED', statusCode: 409 });
+  await assert.rejects(service.uninstall('web-terminal'), { code: 'PLUGIN_BUNDLED', statusCode: 409 });
+  assert.deepEqual(operations, []);
+  await service.setEnabled('web-terminal', false);
+  assert.deepEqual(operations, ['false', 'stop']);
+});
+
+test('terminal RPC restarts the server from its registered directory only while enabled', async () => {
+  const terminal = { name: 'web-terminal', bundled: true, enabled: true, server: 'dist/server.js' };
+  const service = createPluginsService(dependencies({
+    scanPlugins: () => [terminal],
+    getPluginDirectory: () => '/app/dist-server/plugins/web-terminal',
+    startServer: async (name, directory, server) => {
+      assert.deepEqual([name, directory, server], [terminal.name, '/app/dist-server/plugins/web-terminal', terminal.server]);
+      return 4001;
+    },
+  }));
+  assert.deepEqual(await service.prepareRpc(terminal.name), { port: 4001, secrets: {} });
+  terminal.enabled = false;
+  await assert.rejects(service.prepareRpc(terminal.name), { code: 'PLUGIN_DISABLED' });
 });

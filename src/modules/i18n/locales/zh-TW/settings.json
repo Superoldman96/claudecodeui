@@ -604,6 +604,7 @@
     "securityWarning": "僅安裝您已審查過原始碼或信任作者的外掛。",
     "scanningPlugins": "正在掃描外掛…",
     "noPluginsInstalled": "未安裝外掛",
+    "bundled": "內建",
     "pullLatest": "從 git 拉取最新內容",
     "noGitRemote": "無 git 遠端儲存庫 — 無法更新",
     "uninstallPlugin": "解除安裝外掛",
@@ -622,6 +623,12 @@
       "name": "專案統計",
       "badge": "入門",
       "description": "查看專案的檔案數、程式碼行數、檔案類型分佈以及最近活動。",
+      "install": "安裝"
+    },
+    "terminalPlugin": {
+      "name": "多分頁終端機",
+      "badge": "官方",
+      "description": "在目前專案目錄開啟多個 Shell，支援搜尋和斷線重連。",
       "install": "安裝"
     },
     "morePlugins": "更多",

@@ -1,5 +1,5 @@
 import { MessageSquare, Terminal, Folder, GitBranch, ClipboardCheck, MonitorPlay, type LucideIcon } from 'lucide-react';
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 import type { Dispatch, KeyboardEvent, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -61,7 +61,16 @@ export default function WorkspaceTabs({
   shouldShowBrowserTab,
 }: WorkspaceTabsProps) {
   const { t, i18n } = useTranslation(['common', 'settings']);
-  const { plugins } = usePlugins();
+  const { plugins, loading, pluginsError } = usePlugins();
+
+  // A disabled or removed plugin cannot render its workspace. Wait for the
+  // initial scan so a restored terminal tab survives a browser reload.
+  useEffect(() => {
+    if (loading || pluginsError || !activeTab.startsWith('plugin:')) return;
+    if (!plugins.some(plugin => plugin.enabled && activeTab === `plugin:${plugin.name}`)) {
+      setActiveTab('chat');
+    }
+  }, [activeTab, loading, plugins, pluginsError, setActiveTab]);
 
   const builtInTabs: BuiltInTab[] = [
     ...BASE_TABS,

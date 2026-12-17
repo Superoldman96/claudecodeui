@@ -170,6 +170,10 @@ To use Claude Code's full functionality, you'll need to manually enable tools:
 
 CloudCLI has a plugin system that lets you add custom tabs with their own frontend UI and optional Node.js backend. Install plugins from git repos directly in **Settings > Plugins**, or build your own.
 
+**Web Terminal is bundled and enabled by default.** Open **Terminal** in the project tab bar, then use **+** for another shell in the selected project's directory. Existing terminals keep their working directories. The separate **Shell** tab still runs the selected AI provider. Terminal grants shell access as the CloudCLI server user. Disable it in **Settings > Plugins** if it is not needed.
+
+The development and production server builds include a pinned version of [cloudcli-plugin-terminal](https://github.com/cloudcli-ai/cloudcli-plugin-terminal). Run `npm ci` after updating the checkout. No additional plugin install is needed. A user-installed `web-terminal` takes precedence. Removing it leaves the bundled copy disabled until you enable it in Settings.
+
 ### Available Plugins
 
 | Plugin | Description |

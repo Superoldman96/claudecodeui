@@ -32,7 +32,9 @@
     "dev": "concurrently --kill-others \"npm run server:dev\" \"npm run client\"",
     "preserver": "node scripts/promote-dist-server.mjs recover",
     "server": "node dist-server/server/index.js",
+    "preserver:dev": "npm run build:terminal",
     "server:dev": "tsx --tsconfig server/tsconfig.json server/index.ts",
+    "preserver:dev-watch": "npm run build:terminal",
     "server:dev-watch": "tsx watch --tsconfig server/tsconfig.json server/index.ts",
     "client": "vite",
     "desktop": "electron electron/main.js",
@@ -47,8 +49,9 @@
     "desktop:icon:linux": "node electron/scripts/generate-linux-icons.js",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build",
+    "build:terminal": "node scripts/build-terminal-plugin.mjs",
     "prebuild:server": "node -e \"require('node:fs').rmSync('dist-server.next', { recursive: true, force: true })\"",
-    "build:server": "tsc -p server/tsconfig.json && tsc-alias -p server/tsconfig.json",
+    "build:server": "tsc -p server/tsconfig.json && tsc-alias -p server/tsconfig.json && npm run build:terminal -- --production",
     "postbuild:server": "node scripts/promote-dist-server.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p server/tsconfig.json",
@@ -259,6 +262,7 @@
     "@vitejs/plugin-react": "^4.6.0",
     "auto-changelog": "^2.5.0",
     "autoprefixer": "^10.4.16",
+    "cloudcli-plugin-terminal": "https://codeload.github.com/cloudcli-ai/cloudcli-plugin-terminal/tar.gz/6757ed0ef067cf7d8e1bf20fa0dd64b97e61889d",
     "concurrently": "^8.2.2",
     "cross-env": "^10.1.0",
     "electron": "^38.0.0",
@@ -291,5 +295,10 @@
   "optionalDependencies": {
     "@nut-tree-fork/nut-js": "^4.2.6",
     "screenshot-desktop": "^1.15.4"
+  },
+  "overrides": {
+    "cloudcli-plugin-terminal": {
+      "node-pty": "$node-pty"
+    }
   }
 }

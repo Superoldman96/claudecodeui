@@ -675,6 +675,7 @@
     "securityWarning": "Only install plugins whose source code you have reviewed or from authors you trust.",
     "scanningPlugins": "Scanning plugins…",
     "noPluginsInstalled": "No plugins installed",
+    "bundled": "Built in",
     "pullLatest": "Pull latest from git",
     "noGitRemote": "No git remote — update not available",
     "uninstallPlugin": "Uninstall plugin",

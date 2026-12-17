@@ -672,6 +672,7 @@
     "securityWarning": "仅安装您已审查过源代码或信任作者的插件。",
     "scanningPlugins": "正在扫描插件…",
     "noPluginsInstalled": "未安装插件",
+    "bundled": "内置",
     "pullLatest": "从 git 拉取最新内容",
     "noGitRemote": "无 git 远程仓库 — 无法更新",
     "uninstallPlugin": "卸载插件",
@@ -699,7 +700,7 @@
       "install": "安装"
     },
     "terminalPlugin": {
-      "name": "终端",
+      "name": "多标签终端",
       "badge": "官方",
       "description": "集成终端，可直接在界面内获得完整 Shell 访问权限。",
       "install": "安装"

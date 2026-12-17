@@ -1,10 +1,9 @@
 import fs from 'node:fs';
-import path from 'node:path';
 
 import mime from 'mime-types';
 
 import {
-  getPluginDir, getPluginsConfig, getPluginsDir, installPluginFromGit,
+  getPluginDir, getPluginsConfig, installPluginFromGit,
   resolvePluginAssetPath, savePluginsConfig, scanPlugins, uninstallPlugin, updatePluginFromGit,
 } from './plugin-registry.service.js';
 import {
@@ -15,7 +14,7 @@ import { createPluginsService } from './plugins.service.js';
 
 const pluginsService = createPluginsService({
   scanPlugins, readConfig: getPluginsConfig, saveConfig: savePluginsConfig,
-  getPluginDirectory: getPluginDir, getPluginsDirectory: getPluginsDir,
+  getPluginDirectory: getPluginDir,
   resolveAsset: resolvePluginAssetPath,
   assetIsFile: (assetPath) => { try { return fs.statSync(assetPath).isFile(); } catch { return false; } },
   contentType: (assetPath) => mime.lookup(assetPath) || 'application/octet-stream',
@@ -25,7 +24,6 @@ const pluginsService = createPluginsService({
   startServer: startPluginServer,
   stopServer: async (pluginName) => { await stopPluginServer(pluginName); },
   getServerPort: getPluginPort, isServerRunning: isPluginRunning,
-  joinPath: path.join,
   logError: (message, error) => console.error(message, error),
 });
 

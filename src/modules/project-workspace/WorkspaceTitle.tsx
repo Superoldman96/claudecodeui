@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { LLMProviderLogo } from '@/shared/ui';
 import type { AppTab, Project, ProjectSession } from '@/shared/types';
 import { usePlugins } from '@/modules/plugins';
-import { getSessionTitle } from '@/shared/utils';
+import { getLocalizedPluginText, getSessionTitle } from '@/shared/utils';
 import { useSessionTitleRename } from '@/modules/project-workspace/hooks/useSessionTitleRename';
 
 type WorkspaceTitleProps = {
@@ -55,12 +55,11 @@ export default function WorkspaceTitle({
   shouldShowTasksTab,
   onRenameSession,
 }: WorkspaceTitleProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation(['common', 'settings']);
   const { plugins } = usePlugins();
 
-  const pluginDisplayName = activeTab.startsWith('plugin:')
-    ? plugins.find((p) => p.name === activeTab.replace('plugin:', ''))?.displayName
-    : undefined;
+  const activePlugin = plugins.find((plugin) => activeTab === `plugin:${plugin.name}`);
+  const pluginDisplayName = activePlugin ? getLocalizedPluginText(activePlugin, i18n).name : undefined;
 
   const showSessionIcon = activeTab === 'chat' && Boolean(selectedSession);
   const showChatNewSession = activeTab === 'chat' && !selectedSession;
