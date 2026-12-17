@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type RefObject } from 'react';
 import type { Terminal } from '@xterm/xterm';
 
+import { repaintTerminal } from '@/modules/shell/utils/terminalStyles';
 import TerminalShortcutsPanel from '@/modules/shell/TerminalShortcutsPanel';
 import { installMobileTerminalSelection } from '@/modules/shell/utils/mobileTerminalSelection';
 
@@ -73,7 +74,18 @@ export default function WebTerminalMobileControls({ containerRef }: { containerR
         active.show(); // Refit the pane and report its new dimensions to the PTY.
       },
     });
-    return () => selection?.dispose();
+    const restore = () => {
+      if (!document.hidden && !active.el.hidden && active.el.clientHeight) repaintTerminal(active.terminal);
+    };
+    const frame = window.requestAnimationFrame(restore);
+    document.addEventListener('visibilitychange', restore);
+    window.addEventListener('pageshow', restore);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener('visibilitychange', restore);
+      window.removeEventListener('pageshow', restore);
+      selection?.dispose();
+    };
   }, [active]);
 
   return tab ? (

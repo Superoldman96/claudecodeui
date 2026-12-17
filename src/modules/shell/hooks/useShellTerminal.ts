@@ -12,7 +12,7 @@ import type { MobileTerminalSelectionManager, Project } from '@/shared/types';
 import { copyTextToClipboard } from '@/shared/utils';
 import { installMobileTerminalSelection } from '@/modules/shell/utils/mobileTerminalSelection';
 import { sendSocketMessage } from '@/modules/shell/utils/socket';
-import { ensureXtermFocusStyles } from '@/modules/shell/utils/terminalStyles';
+import { ensureXtermFocusStyles, repaintTerminal } from '@/modules/shell/utils/terminalStyles';
 
 const TERMINAL_RESIZE_DELAY_MS = 50;
 
@@ -252,7 +252,7 @@ export function useShellTerminal({
         const renderer = new WebglAddon();
         renderer.onContextLoss(() => {
           renderer.dispose();
-          nextTerminal.refresh(0, nextTerminal.rows - 1);
+          repaintTerminal(nextTerminal);
         });
         nextTerminal.loadAddon(renderer);
       } catch {
@@ -270,7 +270,7 @@ export function useShellTerminal({
         });
       }
       // A restored view may need a full repaint even when its grid did not change.
-      nextTerminal.refresh(0, nextTerminal.rows - 1);
+      repaintTerminal(nextTerminal);
     };
     let fitTimer: number | undefined;
     const scheduleFit = () => {

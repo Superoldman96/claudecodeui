@@ -31,6 +31,7 @@ type FakeTerminal = {
   };
   disposed: boolean;
   refresh: ReturnType<typeof vi.fn>;
+  _core: { viewport: { syncScrollArea: ReturnType<typeof vi.fn> } };
 };
 
 const { terminals } = vi.hoisted(() => ({ terminals: [] as FakeTerminal[] }));
@@ -62,6 +63,7 @@ vi.mock('@xterm/xterm', () => ({
     clear() {}
     write() {}
     refresh = vi.fn();
+    _core = { viewport: { syncScrollArea: vi.fn() } };
     dispose() {
       this.disposed = true;
     }
@@ -421,6 +423,7 @@ test('a hidden shell skips fits and repaints on page restore even at the same si
   window.dispatchEvent(new Event('pageshow'));
   document.dispatchEvent(new Event('visibilitychange'));
   vi.advanceTimersByTime(100);
+  assert.deepEqual(terminal._core.viewport.syncScrollArea.mock.calls, [[true]]);
   assert.deepEqual(terminal.refresh.mock.calls, [[0, 23]]);
   window.dispatchEvent(new Event('pageshow'));
   view.unmount();
