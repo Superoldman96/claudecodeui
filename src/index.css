@@ -840,6 +840,24 @@
   }
 }
 
+/* A landscape software keyboard can leave room for only one row of keys.
+   Put page selection alongside that row and keep the close button in reach. */
+@media (pointer: coarse) and (min-width: 640px) {
+  html[data-short-viewport] .shell-controls {
+    max-height: max(6rem, 50%);
+  }
+  html[data-short-viewport] .shell-special-keys {
+    flex-direction: row;
+  }
+  html[data-short-viewport] .shell-special-keys > :first-child {
+    width: 38%;
+    align-self: flex-start;
+  }
+  html[data-short-viewport] .shell-special-keys [role="group"] {
+    flex: 1;
+  }
+}
+
 /* FitAddon measures the parent's computed height. Keep the four-pixel
    gutter outside that measurement so the last row cannot be clipped. */
 .web-terminal-host .wt-panes .wt-pane {

@@ -21,7 +21,7 @@ function renderPanel(coarse = true) {
   element.append(field, preview);
   document.body.append(element);
   const terminal = {
-    element, textarea: field, options: { fontSize: 14 }, onRender: () => ({ dispose: vi.fn() }),
+    element, textarea: field, modes: { applicationCursorKeysMode: false }, options: { fontSize: 14 }, onRender: () => ({ dispose: vi.fn() }),
     input: vi.fn(), paste: vi.fn(), scrollToBottom: vi.fn(), focus: () => field.focus(), blur: () => field.blur(),
   };
   const terminalRef = { current: terminal as unknown as Terminal };
@@ -123,8 +123,60 @@ test('desktop text events stay with xterm', () => {
 test('interrupt is separated at the end of the optional keys and sends a single Ctrl+C', () => {
   const { terminal } = renderPanel();
   fireEvent.click(screen.getByRole('button', { name: 'terminalShortcuts.handle.openPanel' }));
+  expect(screen.queryByRole('button', { name: 'Ctrl+C' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Ctrl' }));
   const interrupt = screen.getByRole('button', { name: 'Ctrl+C' });
   expect(screen.getByRole('group').lastElementChild).toBe(interrupt);
   fireEvent.click(interrupt);
   expect(terminal.input).toHaveBeenCalledExactlyOnceWith('\x03');
+});
+
+test('special keyboard sends editing, symbol, control and VT function keys directly to the active pane', () => {
+  const { field, terminal, button } = renderPanel();
+  const tap = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  fireEvent.click(button('showKeyboard'));
+  fireEvent.click(button('handle.openPanel'));
+  for (const name of ['Backspace', 'Ins', 'Del', 'terminalShortcuts.space', '⇧Tab']) tap(name);
+  tap('terminalShortcuts.sectionSymbols');
+  for (const symbol of ['|', '\\', '`', '$', '"', '{', '}']) tap(symbol);
+  tap('Ctrl');
+  tap('Ctrl+R');
+  tap('F1–12');
+  tap('F1');
+  tap('F5');
+  tap('F12');
+  expect(terminal.input.mock.calls.flat()).toEqual([
+    '\x7f', '\x1b[2~', '\x1b[3~', ' ', '\x1b[Z', '|', '\\', '`', '$', '"', '{', '}', '\x12', '\x1bOP', '\x1b[15~', '\x1b[24~',
+  ]);
+  expect(document.activeElement).toBe(field);
+  fireEvent.click(button('handle.closePanel'));
+  fireEvent.click(button('handle.openPanel'));
+  expect(screen.getByRole('button', { name: 'Esc' })).toBeTruthy();
+});
+
+test('navigation respects cursor mode and consumes each latched modifier only once', () => {
+  const { terminal, button } = renderPanel();
+  fireEvent.click(button('handle.openPanel'));
+  fireEvent.click(button('arrowUp'));
+  terminal.modes.applicationCursorKeysMode = true;
+  fireEvent.click(button('arrowUp'));
+  fireEvent.click(screen.getByRole('button', { name: 'CTRL' }));
+  fireEvent.click(button('arrowLeft'));
+  fireEvent.click(button('arrowLeft'));
+  expect(terminal.input.mock.calls.flat()).toEqual(['\x1b[A', '\x1bOA', '\x1b[1;5D', '\x1bOD']);
+});
+
+test('switching special-key pages leaves an active IME composition intact', () => {
+  const { field, terminal, button } = renderPanel();
+  fireEvent.click(button('showKeyboard'));
+  fireEvent.compositionStart(field);
+  fireEvent.click(button('handle.openPanel'));
+  fireEvent.click(button('sectionSymbols'));
+  const dollar = screen.getByRole('button', { name: '$' });
+  expect(fireEvent.mouseDown(dollar)).toBe(false);
+  fireEvent.click(dollar);
+  expect(terminal.input).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(field, { data: '確認' });
+  fireEvent.click(dollar);
+  expect(terminal.input.mock.calls.flat()).toEqual(['確認', '$']);
 });

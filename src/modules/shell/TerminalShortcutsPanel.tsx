@@ -1,34 +1,52 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { MutableRefObject, MouseEvent } from 'react';
-import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Clipboard, Keyboard, KeyboardOff, List, CornerDownLeft } from 'lucide-react';
+import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Clipboard, Keyboard, KeyboardOff, Grid2X2, ChevronDown, CornerDownLeft } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Terminal } from '@xterm/xterm';
 
 import { installMobileTerminalInput } from '@/modules/shell/utils/mobileTerminalInput';
 
-type Shortcut =
-  | { type: 'key'; id: string; label: string; sequence: string }
-  | { type: 'modifier'; id: string; label: string; modifier: 'ctrl' | 'alt' }
-  | { type: 'arrow'; id: string; sequence: string; icon: 'up' | 'down' | 'left' | 'right' };
+type Shortcut = {
+  label: string;
+  sequence: string;
+  arrow?: keyof typeof ARROW_ICONS;
+  wide?: boolean;
+} | { label: 'CTRL' | 'ALT'; modifier: 'ctrl' | 'alt' };
 
-const MOBILE_KEYS: Shortcut[] = [
-  { type: 'key', id: 'esc', label: 'Esc', sequence: '\x1b' },
-  { type: 'key', id: 'tab', label: 'Tab', sequence: '\t' },
-  { type: 'key', id: 'shift-tab', label: '\u21e7Tab', sequence: '\x1b[Z' },
-  { type: 'modifier', id: 'ctrl', label: 'CTRL', modifier: 'ctrl' },
-  { type: 'modifier', id: 'alt', label: 'ALT', modifier: 'alt' },
-  { type: 'arrow', id: 'arrow-up', sequence: '\x1b[A', icon: 'up' },
-  { type: 'arrow', id: 'arrow-down', sequence: '\x1b[B', icon: 'down' },
-  { type: 'arrow', id: 'arrow-left', sequence: '\x1b[D', icon: 'left' },
-  { type: 'arrow', id: 'arrow-right', sequence: '\x1b[C', icon: 'right' },
-  { type: 'key', id: 'home', label: 'Home', sequence: '\x1b[H' },
-  { type: 'key', id: 'end', label: 'End', sequence: '\x1b[F' },
-  { type: 'key', id: 'pgup', label: 'PgUp', sequence: '\x1b[5~' },
-  { type: 'key', id: 'pgdn', label: 'PgDn', sequence: '\x1b[6~' },
-  { type: 'key', id: 'ctrl-d', label: 'Ctrl+D', sequence: '\x04' },
-  { type: 'key', id: 'ctrl-z', label: 'Ctrl+Z', sequence: '\x1a' },
-  ...['|', '~', '/', '-', '_'].map((key) => ({ type: 'key' as const, id: key, label: key, sequence: key })),
-  { type: 'key', id: 'ctrl-c', label: 'Ctrl+C', sequence: '\x03' },
+const NAVIGATION: Shortcut[] = [
+  { label: 'Esc', sequence: '\x1b' },
+  { label: 'Tab', sequence: '\t' },
+  { label: '⇧Tab', sequence: '\x1b[Z' },
+  { label: 'CTRL', modifier: 'ctrl' },
+  { label: 'ALT', modifier: 'alt' },
+  { label: '⌫', sequence: '\x7f' },
+  { label: 'Home', sequence: '\x1b[H' },
+  { label: '↑', sequence: '\x1b[A', arrow: 'up' },
+  { label: 'End', sequence: '\x1b[F' },
+  { label: 'PgUp', sequence: '\x1b[5~' },
+  { label: 'Ins', sequence: '\x1b[2~' },
+  { label: 'Del', sequence: '\x1b[3~' },
+  { label: '←', sequence: '\x1b[D', arrow: 'left' },
+  { label: '↓', sequence: '\x1b[B', arrow: 'down' },
+  { label: '→', sequence: '\x1b[C', arrow: 'right' },
+  { label: 'PgDn', sequence: '\x1b[6~' },
+  { label: 'Space', sequence: ' ', wide: true },
+];
+
+// Keep interrupt off the default page and last on the control page.
+const CONTROL = ['A', 'E', 'L', 'R', 'U', 'W', 'K', 'T', 'O', 'Z', 'D', 'C'].map(letter => ({
+  label: `Ctrl+${letter}`, sequence: String.fromCharCode(letter.charCodeAt(0) - 64),
+}));
+const SYMBOLS = Array.from('|~/-_\\`\'"$&;()[]{}<>*?!#@%^+=:,.', label => ({ label, sequence: label }));
+const FUNCTION_KEYS = ['OP', 'OQ', 'OR', 'OS', '[15~', '[17~', '[18~', '[19~', '[20~', '[21~', '[23~', '[24~']
+  .map((code, index) => ({ label: `F${index + 1}`, sequence: `\x1b${code}` }));
+type KeyPage = { id: string; label: string; keys: Shortcut[]; columns: string };
+
+const KEY_PAGES: KeyPage[] = [
+  { id: 'navigation', label: 'terminalShortcuts.sectionNavigation', keys: NAVIGATION, columns: 'grid-cols-6' },
+  { id: 'symbols', label: 'terminalShortcuts.sectionSymbols', keys: SYMBOLS, columns: 'grid-cols-6' },
+  { id: 'control', label: 'Ctrl', keys: CONTROL, columns: 'grid-cols-4' },
+  { id: 'function', label: 'F1–12', keys: FUNCTION_KEYS, columns: 'grid-cols-4' },
 ];
 
 const ARROW_ICONS = {
@@ -43,7 +61,7 @@ type TerminalShortcutsPanelProps = {
   isConnected: boolean;
 };
 
-const KEY_BTN = 'inline-flex h-10 min-w-10 shrink-0 select-none items-center justify-center rounded-lg border border-border bg-muted px-2 text-sm font-medium text-foreground active:bg-accent aria-pressed:border-primary aria-pressed:text-primary disabled:opacity-40';
+const KEY_BTN = 'inline-flex h-10 min-w-0 select-none items-center justify-center rounded-lg border border-border bg-muted px-0.5 text-xs font-medium text-foreground active:bg-accent aria-pressed:border-primary aria-pressed:text-primary disabled:opacity-40';
 const ICON_BTN = 'inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-accent aria-expanded:bg-muted aria-expanded:text-primary disabled:opacity-40';
 
 // WebKit moves focus on the compatibility mousedown even after pointerdown was canceled.
@@ -54,17 +72,24 @@ function preventFocusSteal(event: MouseEvent<HTMLButtonElement>) {
 /** Used by Shell and the bundled Terminal to control the active xterm without a separate editor. */
 export default function TerminalShortcutsPanel({ terminalRef, isConnected }: TerminalShortcutsPanelProps) {
   const { t } = useTranslation('settings');
+  // Keep the active IME guard available to key taps and async paste.
   const inputRef = useRef<ReturnType<typeof installMobileTerminalInput>>();
   // Reflect focus changes from taps in the terminal as well as the keyboard toggle.
   const [focused, setFocused] = useState(false);
   // Keep optional keys out of the reading area until the user asks for them.
-  const [expanded, setExpanded] = useState(false);
+  const [page, setPage] = useState<KeyPage | null>(null);
   // The soft keyboard has no modifier keys. Latch them for the next single key.
   const [ctrlActive, setCtrlActive] = useState(false);
   // Alt can be combined with Ctrl for the same key.
   const [altActive, setAltActive] = useState(false);
   // When clipboard reads are blocked, direct the user to iOS's native Paste menu.
   const [showPasteHint, setShowPasteHint] = useState(false);
+
+  function selectPage(next: KeyPage | null) {
+    setPage(next);
+    setCtrlActive(false);
+    setAltActive(false);
+  }
 
   function sendKey(sequence: string) {
     const terminal = terminalRef.current;
@@ -73,7 +98,14 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
     if (ctrlActive && /^[a-z]$/i.test(sequence)) {
       sequence = String.fromCharCode(sequence.toLowerCase().charCodeAt(0) - 96);
     }
-    terminal.input(altActive ? '\x1b' + sequence : sequence);
+    // Match xterm's DECCKM mode and CSI modifier encoding for cursor keys.
+    if (/^\x1b\[[ABCDHF]$/.test(sequence)) {
+      const modifier = 1 + (altActive ? 2 : 0) + (ctrlActive ? 4 : 0);
+      const prefix = modifier > 1 ? `\x1b[1;${modifier}` : terminal.modes?.applicationCursorKeysMode ? '\x1bO' : '\x1b[';
+      terminal.input(prefix + sequence.at(-1));
+    } else {
+      terminal.input(altActive ? '\x1b' + sequence : sequence);
+    }
     setCtrlActive(false);
     setAltActive(false);
   }
@@ -117,46 +149,56 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
   }
 
   return (
-    <div className="shell-controls shrink-0 border-t border-border bg-card px-1.5 py-1 md:hidden [@media(pointer:coarse)]:block">
-      {expanded && (
-        <div
-          className="scrollbar-hide flex items-center gap-1 overflow-x-auto overscroll-x-contain pb-1"
-          aria-label={t('terminalShortcuts.title')}
-          role="group"
-        >
-          {MOBILE_KEYS.map((key) => {
-            if (key.type === 'modifier') {
-              const isCtrl = key.modifier === 'ctrl';
-              const toggle = isCtrl ? setCtrlActive : setAltActive;
+    <div className="shell-controls flex max-h-[max(8.5rem,50%)] shrink-0 flex-col border-t border-border bg-card px-1.5 py-1 md:hidden [@media(pointer:coarse)]:flex">
+      {page && (
+        <div className="shell-special-keys flex min-h-0 flex-col gap-1 pb-1" onMouseDown={event => event.preventDefault()}>
+          <div className="grid shrink-0 grid-cols-4 gap-1 rounded-lg bg-muted p-0.5">
+            {KEY_PAGES.map(option => (
+              <button
+                type="button"
+                key={option.id}
+                aria-pressed={page === option}
+                className="h-9 rounded-md text-xs font-medium text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-sm"
+                onClick={() => selectPage(option)}
+              >
+                {option.label.startsWith('terminalShortcuts.') ? t(option.label) : option.label}
+              </button>
+            ))}
+          </div>
+          <div key={page.id} className={`grid min-h-0 gap-1 overflow-y-auto overscroll-contain ${page.columns}`} aria-label={t('terminalShortcuts.title')} role="group">
+            {page.keys.map((key) => {
+              if ('modifier' in key) {
+                const isCtrl = key.modifier === 'ctrl';
+                const toggle = isCtrl ? setCtrlActive : setAltActive;
+                return (
+                  <button
+                    type="button"
+                    key={key.label}
+                    onClick={() => toggle(active => !active)}
+                    disabled={!isConnected}
+                    aria-pressed={isCtrl ? ctrlActive : altActive}
+                    className={KEY_BTN}
+                  >
+                    {key.label}
+                  </button>
+                );
+              }
+              const arrow = key.arrow && ARROW_ICONS[key.arrow];
+              const label = key.wide ? t('terminalShortcuts.space') : key.label;
               return (
                 <button
                   type="button"
-                  key={key.id}
-                  onMouseDown={preventFocusSteal}
-                  onClick={() => toggle((active) => !active)}
+                  key={key.label}
+                  onClick={() => sendKey(key.sequence)}
                   disabled={!isConnected}
-                  aria-pressed={isCtrl ? ctrlActive : altActive}
-                  className={KEY_BTN}
+                  aria-label={arrow ? t(arrow.label) : key.label === '⌫' ? 'Backspace' : undefined}
+                  className={`${KEY_BTN} ${key.wide ? 'col-span-2' : ''} ${page.id === 'symbols' ? 'font-mono !text-base' : ''} ${key.label === 'Ctrl+C' ? 'border-destructive/40 !text-destructive' : ''}`}
                 >
-                  {key.label}
+                  {arrow ? <arrow.icon className="h-4 w-4" /> : label}
                 </button>
               );
-            }
-            const Icon = key.type === 'arrow' ? ARROW_ICONS[key.icon].icon : null;
-            return (
-              <button
-                type="button"
-                key={key.id}
-                onMouseDown={preventFocusSteal}
-                onClick={() => sendKey(key.sequence)}
-                disabled={!isConnected}
-                aria-label={key.type === 'arrow' ? t(ARROW_ICONS[key.icon].label) : undefined}
-                className={key.id === 'ctrl-c' ? `${KEY_BTN} ml-3 border-destructive/40 text-destructive` : KEY_BTN}
-              >
-                {Icon ? <Icon className="h-4 w-4" /> : key.type === 'key' && key.label}
-              </button>
-            );
-          })}
+            })}
+          </div>
         </div>
       )}
       {showPasteHint && (
@@ -164,20 +206,16 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
           {t('terminalShortcuts.pasteHint')}
         </p>
       )}
-      <div className="flex items-center justify-between gap-1">
+      <div className="flex shrink-0 items-center justify-between gap-1">
         <button
           type="button"
           onMouseDown={preventFocusSteal}
-          onClick={() => {
-            setExpanded(!expanded);
-            setCtrlActive(false);
-            setAltActive(false);
-          }}
+          onClick={() => selectPage(page ? null : KEY_PAGES[0])}
           className={ICON_BTN}
-          aria-expanded={expanded}
-          aria-label={t(expanded ? 'terminalShortcuts.handle.closePanel' : 'terminalShortcuts.handle.openPanel')}
+          aria-expanded={Boolean(page)}
+          aria-label={t(page ? 'terminalShortcuts.handle.closePanel' : 'terminalShortcuts.handle.openPanel')}
         >
-          <List className="h-5 w-5" />
+          {page ? <ChevronDown className="h-5 w-5" /> : <Grid2X2 className="h-5 w-5" />}
         </button>
         <button
           type="button"
@@ -185,9 +223,7 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
           onClick={() => {
             if (focused) {
               terminalRef.current?.blur();
-              setExpanded(false);
-              setCtrlActive(false);
-              setAltActive(false);
+              selectPage(null);
             } else {
               terminalRef.current?.focus();
             }

@@ -101,6 +101,8 @@
     "paste": "貼上",
     "title": "終端機快速鍵",
     "sectionKeys": "按鍵",
+    "sectionSymbols": "符號",
+    "space": "空白",
     "sectionNavigation": "導覽",
     "escape": "Escape",
     "tab": "Tab",
@@ -109,8 +111,8 @@
     "arrowDown": "向下箭頭",
     "scrollDown": "捲動到底部",
     "handle": {
-      "closePanel": "關閉快速鍵面板",
-      "openPanel": "開啟快速鍵面板"
+      "closePanel": "收起特殊鍵盤",
+      "openPanel": "開啟特殊鍵盤"
     }
   },
   "mainTabs": {

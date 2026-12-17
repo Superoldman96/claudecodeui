@@ -117,6 +117,8 @@
     "copyHint": "Select the text and choose Copy.",
     "title": "Terminal Shortcuts",
     "sectionKeys": "Keys",
+    "sectionSymbols": "Symbols",
+    "space": "Space",
     "sectionNavigation": "Navigation",
     "escape": "Escape",
     "tab": "Tab",
@@ -125,8 +127,8 @@
     "arrowDown": "Arrow Down",
     "scrollDown": "Scroll Down",
     "handle": {
-      "closePanel": "Close shortcuts panel",
-      "openPanel": "Open shortcuts panel"
+      "closePanel": "Close special keyboard",
+      "openPanel": "Open special keyboard"
     },
     "paste": "Paste"
   },
