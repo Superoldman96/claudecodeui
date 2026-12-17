@@ -285,6 +285,10 @@ export function useShellTerminal({
     };
 
     const handleTerminalCopy = (event: ClipboardEvent) => {
+      // Let the system copy a sub-selection from the manual copy field.
+      if (event.target instanceof HTMLTextAreaElement && event.target !== nextTerminal.textarea) {
+        return;
+      }
       if (!nextTerminal.hasSelection()) {
         return;
       }
@@ -324,22 +328,8 @@ export function useShellTerminal({
         (event.ctrlKey || event.metaKey) &&
         event.key?.toLowerCase() === 'v'
       ) {
-        // Block native paste so data is only injected after clipboard-read resolves.
-        event.preventDefault();
-        event.stopPropagation();
-
-        if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-          navigator.clipboard
-            .readText()
-            .then((text) => {
-              sendSocketMessage(wsRef.current, {
-                type: 'input',
-                data: text,
-              });
-            })
-            .catch(() => {});
-        }
-
+        // Let the browser dispatch paste to xterm. This also works when the
+        // async Clipboard API is unavailable or its read permission is denied.
         return false;
       }
 

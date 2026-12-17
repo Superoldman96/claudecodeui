@@ -108,6 +108,14 @@
     }
   },
   "terminalShortcuts": {
+    "hideKeyboard": "收起键盘",
+    "arrowLeft": "左箭头",
+    "arrowRight": "右箭头",
+    "draft": "输入或粘贴",
+    "send": "发送并回车",
+    "insert": "仅输入",
+    "pasteHint": "请长按输入框，选择“粘贴”。",
+    "copyHint": "请选择文字，然后轻点“复制”。",
     "title": "终端快捷键",
     "sectionKeys": "按键",
     "sectionNavigation": "导航",

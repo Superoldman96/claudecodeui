@@ -91,6 +91,15 @@
     }
   },
   "terminalShortcuts": {
+    "hideKeyboard": "收起鍵盤",
+    "arrowLeft": "向左箭頭",
+    "arrowRight": "向右箭頭",
+    "draft": "輸入或貼上",
+    "send": "傳送並按下 Enter",
+    "insert": "僅輸入",
+    "pasteHint": "請長按輸入框，選擇「貼上」。",
+    "copyHint": "請選取文字，然後點「複製」。",
+    "paste": "貼上",
     "title": "終端機快速鍵",
     "sectionKeys": "按鍵",
     "sectionNavigation": "導覽",

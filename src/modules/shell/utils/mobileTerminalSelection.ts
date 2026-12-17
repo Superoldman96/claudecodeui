@@ -1,5 +1,6 @@
 import type { IDisposable, Terminal } from '@xterm/xterm';
 
+import { i18n } from '@/modules/i18n';
 import { copyTextToClipboard } from '@/shared/utils';
 import type { MobileTerminalSelectionManager } from '@/shared/types';
 
@@ -35,8 +36,7 @@ type TerminalWithRenderService = Terminal & {
   };
 };
 
-
-const LONG_PRESS_MS = 600;
+const LONG_PRESS_MS = 500;
 const MOVE_THRESHOLD_PX = 8;
 const HANDLE_SIZE_PX = 22;
 const FINGER_OFFSET_PX = 40;
@@ -45,9 +45,7 @@ const CONTEXT_MENU_EDGE_PADDING_PX = 8;
 const ZOOM_THROTTLE_MS = 50;
 const DEFAULT_MIN_FONT_SIZE = 8;
 const DEFAULT_MAX_FONT_SIZE = 48;
-// xterm scrolls the viewport 1:1 with the finger and never coasts, so we add
-// our own inertial (fling) scrolling: track finger velocity during the drag and
-// keep scrolling with friction after release.
+// Only local scrollback coasts after release. Never send inertial keystrokes to a CLI.
 const SCROLL_INERTIA_FRICTION = 0.95; // velocity multiplier per ~16ms frame
 const SCROLL_INERTIA_MIN_VELOCITY = 0.02; // px/ms below which coasting stops
 const SCROLL_INERTIA_MAX_VELOCITY = 5; // px/ms cap to avoid runaway flings
@@ -58,7 +56,7 @@ type ContextMenuItem = {
   action: () => void;
 };
 
-export type MobileTerminalSelectionOptions = {
+type MobileTerminalSelectionOptions = {
   minFontSize?: number;
   maxFontSize?: number;
   onFontSizeChange?: (fontSize: number) => void;
@@ -102,7 +100,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
   private selectionStart: TerminalCoords | null = null;
   private selectionEnd: TerminalCoords | null = null;
   private touchStart: TouchCoords | null = null;
-  private pendingClearTouch: { point: TouchCoords; moved: boolean } | null = null;
+  private dismissSelectionOnTap = false;
   private tapHoldTimeout: number | null = null;
   private cellDimensions: CellDimensions = { width: 0, height: 0 };
   private isContextMenuVisible = false;
@@ -115,7 +113,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
   private initialFontSize = 0;
   private lastZoomTime = 0;
 
-  private viewportElement: HTMLElement | null = null;
+  private scrollRemainder = 0;
   private lastScrollTouchY: number | null = null;
   private lastScrollTouchTime = 0;
   private scrollVelocity = 0;
@@ -153,6 +151,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     this.overlay.append(this.startHandle, this.endHandle, this.contextMenu);
     this.terminalContent.appendChild(this.overlay);
 
+    this.terminal.element?.classList.add('shell-touch');
     this.attachEventListeners();
     this.updateCellDimensions();
   }
@@ -199,19 +198,9 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     menu.style.borderRadius = '10px';
     menu.style.boxShadow = '0 6px 20px rgba(0,0,0,0.4)';
     menu.style.pointerEvents = 'auto';
-    menu.style.touchAction = 'none';
     menu.style.zIndex = '32';
     menu.style.whiteSpace = 'nowrap';
     menu.style.userSelect = 'none';
-
-    const items: ContextMenuItem[] = [
-      { label: 'Copy', action: () => this.copySelection() },
-      { label: 'Select All', action: () => this.selectAllText() },
-    ];
-
-    for (const item of items) {
-      menu.appendChild(this.createContextMenuButton(item));
-    }
 
     return menu;
   }
@@ -223,7 +212,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     button.style.appearance = 'none';
     button.style.border = 'none';
     button.style.margin = '0';
-    button.style.padding = '8px 14px';
+    button.style.padding = '12px 14px';
     button.style.background = 'transparent';
     button.style.color = '#f9fafb';
     button.style.fontSize = '14px';
@@ -234,29 +223,10 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     button.style.pointerEvents = 'auto';
     button.style.touchAction = 'none';
 
-    let actionExecuted = false;
-    const arm = (event: Event): void => {
-      event.preventDefault();
-      event.stopPropagation();
-      actionExecuted = false;
-    };
-    const run = (event: Event): void => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (actionExecuted) {
-        return;
-      }
-      actionExecuted = true;
-      item.action();
-    };
-
-    button.addEventListener('touchstart', arm, { passive: false });
-    button.addEventListener('touchend', run, { passive: false });
-    button.addEventListener('mousedown', arm);
-    button.addEventListener('mouseup', run);
+    // Use one trusted activation for touch, keyboard and mouse clipboard access.
     button.addEventListener('click', (event) => {
-      event.preventDefault();
       event.stopPropagation();
+      item.action();
     });
 
     return button;
@@ -270,7 +240,9 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     this.terminal.element.addEventListener('touchstart', this.onTerminalTouchStart, {
       passive: false,
     });
+    // Own movement before xterm's bubble handler, otherwise one drag can scroll twice.
     this.terminal.element.addEventListener('touchmove', this.onTerminalTouchMove, {
+      capture: true,
       passive: false,
     });
     this.terminal.element.addEventListener('touchend', this.onTerminalTouchEnd, {
@@ -318,7 +290,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     this.touchStart = touch;
 
     if (this.isSelecting) {
-      this.pendingClearTouch = { point: touch, moved: false };
+      this.dismissSelectionOnTap = true;
       return;
     }
 
@@ -330,6 +302,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
   };
 
   private onTerminalTouchMove = (event: TouchEvent): void => {
+    event.stopImmediatePropagation();
     if (event.touches.length === 2 && this.isPinching) {
       event.preventDefault();
       this.handlePinchZoom(event);
@@ -348,61 +321,44 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     const touch = this.toTouchCoords(event.touches[0]);
     const touchStart = this.touchStart;
 
-    if (this.pendingClearTouch) {
-      this.pendingClearTouch.moved =
-        this.pendingClearTouch.moved ||
-        getDistance(this.pendingClearTouch.point, touch) > MOVE_THRESHOLD_PX;
+    if (!touchStart) return;
+    if (this.lastScrollTouchY === null && getDistance(touchStart, touch) <= MOVE_THRESHOLD_PX) {
       return;
     }
 
-    if (!touchStart) {
-      return;
+    event.preventDefault();
+    this.clearTapHoldTimeout();
+    if (this.dismissSelectionOnTap) {
+      this.clearSelection();
+      this.touchStart = touchStart;
     }
-
-    const moved = getDistance(touchStart, touch) > MOVE_THRESHOLD_PX;
-    if (moved) {
-      this.clearTapHoldTimeout();
-    }
-
-    if (this.isSelecting && !this.isHandleDragging) {
-      event.preventDefault();
+    if (this.isSelecting) {
       this.extendSelection(touch);
       return;
     }
 
-    // Plain one-finger scrolling: xterm moves the viewport itself; we only
-    // record the finger velocity so we can add inertia when the touch ends.
+    const delta = (this.lastScrollTouchY ?? touchStart.clientY) - touch.clientY;
     this.recordScrollSample(touch);
+    this.scrollPixels(delta, touch);
   };
 
   private onTerminalTouchEnd = (event: TouchEvent): void => {
+    this.clearTapHoldTimeout();
+    this.touchStart = null;
     if (this.isPinching) {
+      event.preventDefault();
       this.endPinchZoom();
       return;
     }
 
-    this.clearTapHoldTimeout();
-    this.touchStart = null;
-
-    // A long-press selection (or a tap dismissing one) must not let the browser
-    // synthesize the mouse click that refocuses xterm's hidden textarea — that
-    // is what pops up the mobile keyboard. A plain tap leaves isSelecting false
-    // and falls through, so it still focuses the terminal and shows the keyboard.
+    // Only a tap should synthesize a click and focus xterm's direct keyboard.
     if (this.isSelecting || this.isHandleDragging) {
       event.preventDefault();
       this.blurTerminalInput();
-    }
-
-    if (!this.pendingClearTouch) {
+      if (this.dismissSelectionOnTap) this.clearSelection();
+    } else if (this.lastScrollTouchY !== null) {
+      event.preventDefault();
       this.maybeStartInertia();
-      return;
-    }
-
-    const shouldClear = this.isSelecting && !this.pendingClearTouch.moved && !this.isHandleDragging;
-    this.pendingClearTouch = null;
-
-    if (shouldClear) {
-      this.clearSelection();
     }
   };
 
@@ -413,7 +369,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
 
     this.clearTapHoldTimeout();
     this.touchStart = null;
-    this.pendingClearTouch = null;
+    this.dismissSelectionOnTap = false;
   };
 
   private onHandleTouchStart = (event: TouchEvent): void => {
@@ -427,7 +383,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     const target = event.currentTarget as HTMLElement;
     this.dragHandle = target.dataset.handleType === 'start' ? 'start' : 'end';
     this.isHandleDragging = true;
-    this.pendingClearTouch = null;
+    this.dismissSelectionOnTap = false;
   };
 
   private onHandleTouchMove = (event: TouchEvent): void => {
@@ -596,6 +552,12 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
   }
 
   private showContextMenu(): void {
+    const items: ContextMenuItem[] = [
+      { label: i18n.t('buttons.copy'), action: () => void this.copySelection() },
+      { label: i18n.t('common.selectAll'), action: () => this.selectAllText() },
+    ];
+
+    this.contextMenu.replaceChildren(...items.map((item) => this.createContextMenuButton(item)));
     this.contextMenu.style.display = 'flex';
     this.isContextMenuVisible = true;
     this.positionContextMenu();
@@ -659,12 +621,30 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     this.contextMenu.style.top = `${menuY}px`;
   }
 
-  private copySelection(): void {
-    const selectionText = this.terminal.getSelection();
-    if (selectionText) {
-      void copyTextToClipboard(selectionText);
+  private async copySelection(): Promise<void> {
+    const text = this.terminal.getSelection();
+    if (!text) return;
+    const copied = await copyTextToClipboard(text);
+    if (this.isDestroyed || !this.isSelecting || this.terminal.getSelection() !== text) return;
+    if (copied) {
+      this.clearSelection();
+      return;
     }
-    this.clearSelection();
+
+    // An insecure origin or denied clipboard permission can also block execCommand.
+    // Keep the selected output available through the system text selection menu.
+    const field = document.createElement('textarea');
+    field.readOnly = true;
+    field.value = text;
+    field.className = 'shell-draft block w-full rounded bg-background p-1 text-base text-foreground';
+    const label = document.createElement('label');
+    label.className = 'w-56 whitespace-normal p-1 text-xs text-white';
+    label.textContent = i18n.t('settings:terminalShortcuts.copyHint');
+    label.appendChild(field);
+    this.contextMenu.replaceChildren(label);
+    this.positionContextMenu();
+    field.focus({ preventScroll: true });
+    field.select();
   }
 
   private selectAllText(): void {
@@ -731,17 +711,42 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     return Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY);
   }
 
-  private getViewportElement(): HTMLElement | null {
-    if (this.viewportElement?.isConnected) {
-      return this.viewportElement;
+  private usesApplicationScroll(): boolean {
+    return (
+      this.terminal.buffer.active.type === 'alternate' ||
+      this.terminal.modes.mouseTrackingMode !== 'none'
+    );
+  }
+
+  private scrollPixels(delta: number, touch?: TouchCoords): void {
+    const height = this.cellDimensions.height;
+    if (!height) return;
+    this.scrollRemainder += delta;
+    const lines = Math.trunc(this.scrollRemainder / height);
+    if (!lines) return;
+    this.scrollRemainder -= lines * height;
+
+    if (!this.usesApplicationScroll()) {
+      this.terminal.scrollLines(lines);
+      return;
     }
 
-    this.viewportElement =
-      this.terminal.element?.querySelector<HTMLElement>('.xterm-viewport') ?? null;
-    return this.viewportElement;
+    // Full-screen applications handle their own scrollback. Let xterm encode
+    // the wheel in the application's current mouse or cursor-key protocol.
+    if (!touch) return;
+    for (let line = 0; line < Math.min(Math.abs(lines), this.terminal.rows); line++) {
+      this.terminal.element?.dispatchEvent(new WheelEvent('wheel', {
+        ...touch,
+        deltaMode: WheelEvent.DOM_DELTA_LINE,
+        deltaY: Math.sign(lines),
+        cancelable: true,
+      }));
+    }
   }
 
   private resetScrollTracking(): void {
+    this.updateCellDimensions();
+    this.scrollRemainder = 0;
     this.lastScrollTouchY = null;
     this.lastScrollTouchTime = 0;
     this.scrollVelocity = 0;
@@ -765,7 +770,7 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
   }
 
   private maybeStartInertia(): void {
-    if (this.isSelecting || this.isHandleDragging || this.isPinching) {
+    if (this.usesApplicationScroll()) {
       return;
     }
 
@@ -782,11 +787,6 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
   }
 
   private startInertia(initialVelocity: number): void {
-    const viewport = this.getViewportElement();
-    if (!viewport) {
-      return;
-    }
-
     this.cancelInertia();
 
     let velocity = clamp(
@@ -806,13 +806,12 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
         return;
       }
 
-      const before = viewport.scrollTop;
-      viewport.scrollTop = before + velocity * dt;
-      if (viewport.scrollTop === before) {
-        // Reached the top or bottom of the buffer.
+      const { viewportY, baseY } = this.terminal.buffer.active;
+      if (this.usesApplicationScroll() || (velocity < 0 ? viewportY === 0 : viewportY === baseY)) {
         this.inertiaFrame = null;
         return;
       }
+      this.scrollPixels(velocity * dt);
 
       this.inertiaFrame = window.requestAnimationFrame(step);
     };
@@ -845,19 +844,31 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     // so a selection that begins at column 0 doesn't leave the handle clipped
     // off the left edge where it can't be tapped.
     const maxHandleLeft = Math.max(0, this.terminalContent.clientWidth - HANDLE_SIZE_PX);
+    const maxHandleTop = Math.max(0, this.terminalContent.clientHeight - HANDLE_SIZE_PX);
+
+    let startLeft = clamp((startPosition?.x ?? 0) - HANDLE_SIZE_PX / 2, 0, maxHandleLeft);
+    let endLeft = clamp((endPosition?.x ?? 0) + this.cellDimensions.width - HANDLE_SIZE_PX / 2, 0, maxHandleLeft);
+    // Short selections near a screen edge still need two separate touch targets.
+    if (startPosition && endPosition && start.row === end.row) {
+      const spacing = HANDLE_SIZE_PX + 4;
+      if (endLeft - startLeft < spacing) {
+        startLeft = clamp((startLeft + endLeft - spacing) / 2, 0, Math.max(0, maxHandleLeft - spacing));
+        endLeft = Math.min(maxHandleLeft, startLeft + spacing);
+      }
+    }
 
     if (startPosition) {
       this.startHandle.style.display = 'block';
-      this.startHandle.style.left = `${clamp(startPosition.x - HANDLE_SIZE_PX / 2, 0, maxHandleLeft)}px`;
-      this.startHandle.style.top = `${startPosition.y + this.cellDimensions.height + 4}px`;
+      this.startHandle.style.left = `${startLeft}px`;
+      this.startHandle.style.top = `${Math.min(startPosition.y + this.cellDimensions.height + 4, maxHandleTop)}px`;
     } else {
       this.startHandle.style.display = 'none';
     }
 
     if (endPosition) {
       this.endHandle.style.display = 'block';
-      this.endHandle.style.left = `${clamp(endPosition.x + this.cellDimensions.width - HANDLE_SIZE_PX / 2, 0, maxHandleLeft)}px`;
-      this.endHandle.style.top = `${endPosition.y + this.cellDimensions.height + 4}px`;
+      this.endHandle.style.left = `${endLeft}px`;
+      this.endHandle.style.top = `${Math.min(endPosition.y + this.cellDimensions.height + 4, maxHandleTop)}px`;
     } else {
       this.endHandle.style.display = 'none';
     }
@@ -874,10 +885,11 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     this.dragHandle = null;
     this.selectionStart = null;
     this.selectionEnd = null;
-    this.pendingClearTouch = null;
+    this.dismissSelectionOnTap = false;
     this.touchStart = null;
     this.hideHandles();
     this.hideContextMenu();
+    this.contextMenu.replaceChildren();
     this.clearTapHoldTimeout();
   }
 
@@ -963,21 +975,18 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
       return null;
     }
 
-    const lineText = line.translateToString(false);
-    if (!lineText || coords.col >= lineText.length || /\s/.test(lineText[coords.col])) {
-      return null;
-    }
+    // Buffer columns count display cells, not UTF-16 units. A wide character
+    // occupies two cells and the second cell has no characters of its own.
+    const isWordCell = (col: number) => {
+      const cell = line.getCell(col);
+      return cell && (cell.getWidth() === 0 || /\S/.test(cell.getChars()));
+    };
+    if (!isWordCell(coords.col)) return null;
 
     let startCol = coords.col;
     let endCol = coords.col;
-
-    while (startCol > 0 && !/\s/.test(lineText[startCol - 1])) {
-      startCol--;
-    }
-
-    while (endCol < lineText.length - 1 && !/\s/.test(lineText[endCol + 1])) {
-      endCol++;
-    }
+    while (startCol > 0 && isWordCell(startCol - 1)) startCol--;
+    while (endCol < line.length - 1 && isWordCell(endCol + 1)) endCol++;
 
     return {
       start: { row: coords.row, col: startCol },
@@ -1026,7 +1035,8 @@ class ShellMobileSelectionCore implements MobileTerminalSelectionManager {
     this.cancelInertia();
 
     this.terminal.element?.removeEventListener('touchstart', this.onTerminalTouchStart);
-    this.terminal.element?.removeEventListener('touchmove', this.onTerminalTouchMove);
+    this.terminal.element?.classList.remove('shell-touch');
+    this.terminal.element?.removeEventListener('touchmove', this.onTerminalTouchMove, true);
     this.terminal.element?.removeEventListener('touchend', this.onTerminalTouchEnd);
     this.terminal.element?.removeEventListener('touchcancel', this.onTerminalTouchCancel);
 

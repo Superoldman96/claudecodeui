@@ -8,12 +8,28 @@ export function useVisualViewportKeyboardOffset() {
       return undefined;
     }
 
-    const updateKeyboardHeight = () => {
-      const keyboardHeight = Math.max(0, window.innerHeight - visualViewport.height);
-      document.documentElement.style.setProperty('--keyboard-height', `${keyboardHeight}px`);
+    const style = document.documentElement.style;
+    const updateViewport = () => {
+      // iOS can pan the visual viewport as well as shrink it when focusing an input.
+      const top = Math.max(0, visualViewport.offsetTop);
+      const bottom = Math.max(0, window.innerHeight - visualViewport.height - top);
+      style.setProperty('--workspace-top', `${top}px`);
+      style.setProperty('--workspace-bottom', `${bottom}px`);
+      // In landscape an iPhone keyboard can leave less than two headers of room.
+      document.documentElement.toggleAttribute('data-short-viewport', visualViewport.height < 320);
     };
 
-    visualViewport.addEventListener('resize', updateKeyboardHeight);
-    return () => visualViewport.removeEventListener('resize', updateKeyboardHeight);
+    updateViewport();
+    visualViewport.addEventListener('resize', updateViewport);
+    visualViewport.addEventListener('scroll', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    return () => {
+      visualViewport.removeEventListener('resize', updateViewport);
+      visualViewport.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateViewport);
+      style.removeProperty('--workspace-top');
+      style.removeProperty('--workspace-bottom');
+      document.documentElement.removeAttribute('data-short-viewport');
+    };
   }, []);
 }

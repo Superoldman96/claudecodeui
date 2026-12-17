@@ -166,7 +166,8 @@ export default function Shell({
   }, [isConnected]);
 
   useEffect(() => {
-    if (!isActive || !isInitialized || !isConnected) {
+    // A touch user can choose the draft editor or tap xterm for direct key input.
+    if (!isActive || !isInitialized || !isConnected || window.matchMedia?.('(pointer: coarse)').matches) {
       return;
     }
 
@@ -262,17 +263,20 @@ export default function Shell({
     );
   }
 
+  const mobileControls = (
+    <TerminalShortcutsPanel
+      key={`${selectedProject.fullPath || selectedProject.path}:${selectedSession?.id ?? ''}`}
+      terminalRef={terminalRef}
+      isConnected={isConnected}
+    />
+  );
+
   if (minimal) {
     return (
-      <>
+      <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
         <ShellMinimalView terminalContainerRef={terminalContainerRef} />
-        <TerminalShortcutsPanel
-          wsRef={wsRef}
-          terminalRef={terminalRef}
-          isConnected={isConnected}
-          bottomOffset="bottom-0"
-        />
-      </>
+        {mobileControls}
+      </div>
     );
   }
 
@@ -296,7 +300,7 @@ export default function Shell({
   const overlayDescription = overlayMode === 'connecting' ? connectingDescription : readyDescription;
 
   return (
-    <div className="flex h-full w-full flex-col bg-card">
+    <div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card">
       <ShellHeader
         isConnected={isConnected}
         isInitialized={isInitialized}
@@ -324,7 +328,7 @@ export default function Shell({
         )}
       />
 
-      <div className="relative flex-1 overflow-hidden p-2">
+      <div className="relative min-h-0 flex-1 overflow-hidden p-1.5 md:p-2">
         <div
           ref={terminalContainerRef}
           className="h-full w-full focus:outline-none"
@@ -342,48 +346,42 @@ export default function Shell({
             onConnect={handleRestartShell}
           />
         )}
-
-        {cliPromptOptions && isConnected && (
-          <div
-            className="absolute inset-x-0 bottom-0 z-10 border-t border-border bg-card/95 px-3 py-2 backdrop-blur-sm md:hidden"
-            onMouseDown={(e) => e.preventDefault()}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              {cliPromptOptions.map((opt) => (
-                <button
-                  type="button"
-                  key={opt.number}
-                  onClick={() => {
-                    sendInput(opt.number);
-                    setCliPromptOptions(null);
-                  }}
-                  className="max-w-36 truncate rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700"
-                  title={`${opt.number}. ${opt.label}`}
-                >
-                  {opt.number}. {opt.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => {
-                  sendInput('\x1b');
-                  setCliPromptOptions(null);
-                }}
-                className="rounded border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
-              >
-                Esc
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
-      <TerminalShortcutsPanel
-        wsRef={wsRef}
-        terminalRef={terminalRef}
-        isConnected={isConnected}
-      />
-
+      {cliPromptOptions && isConnected && (
+        <div
+          className="shrink-0 overflow-x-auto border-t border-border bg-card p-1.5 md:hidden"
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <div className="flex w-max items-center gap-2">
+            {cliPromptOptions.map((opt) => (
+              <button
+                type="button"
+                key={opt.number}
+                onClick={() => {
+                  sendInput(opt.number);
+                  setCliPromptOptions(null);
+                }}
+                className="h-10 max-w-36 truncate rounded bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700"
+                title={`${opt.number}. ${opt.label}`}
+              >
+                {opt.number}. {opt.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                sendInput('\x1b');
+                setCliPromptOptions(null);
+              }}
+              className="h-10 rounded border border-border bg-muted px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/70"
+            >
+              Esc
+            </button>
+          </div>
+        </div>
+      )}
+      {mobileControls}
     </div>
   );
 }

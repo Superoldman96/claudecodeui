@@ -108,6 +108,14 @@
     }
   },
   "terminalShortcuts": {
+    "hideKeyboard": "Hide keyboard",
+    "arrowLeft": "Arrow Left",
+    "arrowRight": "Arrow Right",
+    "draft": "Type or paste",
+    "send": "Send and press Enter",
+    "insert": "Insert only",
+    "pasteHint": "Touch and hold the text field, then choose Paste.",
+    "copyHint": "Select the text and choose Copy.",
     "title": "Terminal Shortcuts",
     "sectionKeys": "Keys",
     "sectionNavigation": "Navigation",

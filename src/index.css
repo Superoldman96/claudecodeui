@@ -140,7 +140,7 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    /* The app shell is a fixed inset-0 container (see ProjectWorkspaceShell), so the
+    /* The app shell is a fixed container (see ProjectWorkspaceShell), so the
        document itself never needs to scroll. Clipping it removes the phantom
        full-height page scrollbar and disables the browser pull-to-refresh
        gesture that reloads the page when scrolling up on mobile. */
@@ -173,6 +173,15 @@
     padding-right: var(--safe-area-inset-right);
     height: 100vh;
     overflow: hidden;
+  }
+
+  /* Fixed children ignore #root padding. Reserve each inset once and let the
+     keyboard cover the home indicator instead of adding both heights. */
+  .workspace-viewport {
+    top: calc(var(--workspace-top, 0px) + env(safe-area-inset-top, 0px));
+    right: env(safe-area-inset-right, 0px);
+    bottom: max(var(--workspace-bottom, 0px), env(safe-area-inset-bottom, 0px));
+    left: env(safe-area-inset-left, 0px);
   }
 
   /* Adjust fixed inset positioning in PWA mode */
@@ -652,14 +661,19 @@
       max-width: calc(100vw - 120px); /* Account for sidebar padding and buttons */
     }
     
-    /* Enable text selection on mobile for terminal */
-    .xterm,
-    .xterm .xterm-viewport {
-      -webkit-user-select: text !important;
-      user-select: text !important;
-      -webkit-touch-callout: default !important;
+    /* Match the composer and its mention highlights without triggering focus zoom. */
+    .workspace-viewport .chat-input-placeholder {
+      font-size: 16px;
     }
-    
+
+    .chat-message,
+    .chat-input-placeholder,
+    .shell-draft {
+      -webkit-user-select: text;
+      user-select: text;
+      -webkit-touch-callout: default;
+    }
+
     /* Fix mobile scrolling */
     .overflow-y-auto {
       touch-action: pan-y;
@@ -741,24 +755,6 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
   
-  /* PWA specific header adjustments - uses CSS variables for consistency */
-  .pwa-header-safe {
-    padding-top: var(--header-base-padding);
-  }
-
-  /* When PWA mode is detected by JavaScript */
-  body.pwa-mode .pwa-header-safe {
-    /* Reset padding since #root already handles safe area */
-    padding-top: 0px !important;
-  }
-
-  /* For mobile PWA, add bottom padding for better spacing */
-  @media screen and (max-width: 768px) {
-    body.pwa-mode .pwa-header-safe {
-      padding-bottom: 8px;
-    }
-  }
-  
   @media screen and (max-width: 768px) {
     .chat-input-mobile {
       padding-bottom: calc(60px + env(safe-area-inset-bottom));
@@ -813,6 +809,28 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* Keep the terminal readable while typing with a small visual viewport.
+   The headers return when the keyboard closes or the user leaves the input. */
+@media (pointer: coarse) {
+  html[data-short-viewport] .workspace-viewport:has(.shell-draft:focus, .xterm-helper-textarea:focus)
+    :is(.workspace-header, .shell-header) {
+    display: none;
+  }
+
+  html[data-short-viewport] .workspace-viewport .shell-draft {
+    max-height: 44px;
+  }
+}
+
+/* A terminal canvas has no selectable DOM text. Its touch controller owns
+   scrolling, long press and pinch. Keep native menus on real text fields. */
+.xterm.shell-touch,
+.xterm.shell-touch .xterm-viewport {
+  touch-action: none;
+  overscroll-behavior: contain;
+  -webkit-touch-callout: none;
 }
 
 /* Hide markdown backticks in prose content */

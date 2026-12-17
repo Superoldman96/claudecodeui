@@ -1,16 +1,8 @@
-import { type MutableRefObject, useCallback, useState } from 'react';
-import {
-  Clipboard,
-  ArrowDownToLine,
-  ArrowUp,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-} from 'lucide-react';
+import { useRef, useState } from 'react';
+import type { MutableRefObject, MouseEvent } from 'react';
+import { ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, Clipboard, Keyboard, KeyboardOff, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { Terminal } from '@xterm/xterm';
-
-import { sendSocketMessage } from '@/modules/shell/utils/socket';
 
 type Shortcut =
   | { type: 'key'; id: string; label: string; sequence: string }
@@ -18,6 +10,7 @@ type Shortcut =
   | { type: 'arrow'; id: string; sequence: string; icon: 'up' | 'down' | 'left' | 'right' };
 
 const MOBILE_KEYS: Shortcut[] = [
+  { type: 'key', id: 'ctrl-c', label: 'Ctrl+C', sequence: '\x03' },
   { type: 'key', id: 'esc', label: 'Esc', sequence: '\x1b' },
   { type: 'key', id: 'tab', label: 'Tab', sequence: '\t' },
   { type: 'key', id: 'shift-tab', label: '\u21e7Tab', sequence: '\x1b[Z' },
@@ -27,166 +20,228 @@ const MOBILE_KEYS: Shortcut[] = [
   { type: 'arrow', id: 'arrow-down', sequence: '\x1b[B', icon: 'down' },
   { type: 'arrow', id: 'arrow-left', sequence: '\x1b[D', icon: 'left' },
   { type: 'arrow', id: 'arrow-right', sequence: '\x1b[C', icon: 'right' },
-  { type: 'key', id: 'ctrl-c', label: 'Ctrl+C', sequence: '\x03' },
 ];
 
 const ARROW_ICONS = {
-  up: ArrowUp,
-  down: ArrowDown,
-  left: ArrowLeft,
-  right: ArrowRight,
+  up: { icon: ArrowUp, label: 'terminalShortcuts.arrowUp' },
+  down: { icon: ArrowDown, label: 'terminalShortcuts.arrowDown' },
+  left: { icon: ArrowLeft, label: 'terminalShortcuts.arrowLeft' },
+  right: { icon: ArrowRight, label: 'terminalShortcuts.arrowRight' },
 } as const;
 
 type TerminalShortcutsPanelProps = {
-  wsRef: MutableRefObject<WebSocket | null>;
   terminalRef: MutableRefObject<Terminal | null>;
   isConnected: boolean;
-  bottomOffset?: string;
 };
 
-const preventFocusSteal = (e: React.PointerEvent) => e.preventDefault();
+const KEY_BTN = 'inline-flex h-10 min-w-10 shrink-0 select-none items-center justify-center rounded-lg border border-border bg-muted px-2 text-sm font-medium text-foreground active:bg-accent aria-pressed:border-primary aria-pressed:text-primary disabled:opacity-40';
+const ICON_BTN = 'inline-flex h-11 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-accent aria-expanded:bg-muted aria-expanded:text-primary disabled:opacity-40';
 
-const KEY_BTN =
-  'shrink-0 rounded-md border border-border bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors select-none active:bg-blue-600 active:text-white active:border-blue-600 disabled:cursor-not-allowed disabled:opacity-40';
-const KEY_BTN_ACTIVE =
-  'shrink-0 rounded-md border border-blue-500 bg-blue-600 px-2.5 py-1.5 text-xs font-medium text-white transition-colors select-none disabled:cursor-not-allowed disabled:opacity-40';
-const ICON_BTN =
-  'shrink-0 rounded-md border border-border bg-muted p-1.5 text-foreground transition-colors select-none active:bg-blue-600 active:text-white active:border-blue-600 disabled:cursor-not-allowed disabled:opacity-40';
+// WebKit moves focus on the compatibility mousedown even after pointerdown was canceled.
+function preventFocusSteal(event: MouseEvent<HTMLButtonElement>) {
+  event.preventDefault();
+}
 
-/** Rendered by Shell's full and minimal views to send keys a mobile keyboard cannot produce, such as Esc, Tab, Ctrl and the arrows. */
-export default function TerminalShortcutsPanel({
-  wsRef,
-  terminalRef,
-  isConnected,
-  bottomOffset = 'bottom-0',
-}: TerminalShortcutsPanelProps) {
+function resizeDraft(field: HTMLTextAreaElement) {
+  field.style.height = 'auto';
+  field.style.height = `${field.scrollHeight + 2}px`;
+}
+
+/** Used by both shell layouts to compose native mobile text and send terminal control keys. */
+export default function TerminalShortcutsPanel({ terminalRef, isConnected }: TerminalShortcutsPanelProps) {
   const { t } = useTranslation('settings');
+  const draftRef = useRef<HTMLTextAreaElement>(null);
+  // Ignore action taps until the keyboard has committed its current candidate.
+  const composing = useRef(false);
+  // Keep optional keys out of the reading area until the user asks for them.
+  const [expanded, setExpanded] = useState(false);
+  // The soft keyboard has no modifier keys. Latch them for the next single key.
   const [ctrlActive, setCtrlActive] = useState(false);
+  // Alt can be combined with Ctrl for the same key.
   const [altActive, setAltActive] = useState(false);
+  // When clipboard reads are blocked, direct the user to iOS's native Paste menu.
+  const [showPasteHint, setShowPasteHint] = useState(false);
 
-  const sendInput = useCallback(
-    (data: string) => {
-      sendSocketMessage(wsRef.current, { type: 'input', data });
-    },
-    [wsRef],
-  );
-
-  const scrollToBottom = useCallback(() => {
-    terminalRef.current?.scrollToBottom();
-  }, [terminalRef]);
-
-  const pasteFromClipboard = useCallback(async () => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
-      return;
+  function sendKey(sequence: string) {
+    if (!isConnected) return;
+    if (ctrlActive && /^[a-z]$/i.test(sequence)) {
+      sequence = String.fromCharCode(sequence.toLowerCase().charCodeAt(0) - 96);
     }
+    terminalRef.current?.input(altActive ? '\x1b' + sequence : sequence);
+    setCtrlActive(false);
+    setAltActive(false);
+  }
 
+  function sendDraft(enter: boolean) {
+    const field = draftRef.current;
+    const terminal = terminalRef.current;
+    if (!field || !terminal || !isConnected || composing.current) return;
+
+    // Read the native value only on an explicit action. A candidate confirmation,
+    // space, return, or paste in the textarea must never execute a command.
+    const text = field.value;
+    if ((ctrlActive || altActive) && text.length === 1) {
+      sendKey(text);
+    } else {
+      if (text) terminal.paste(text);
+      if (enter) terminal.input('\r');
+      setCtrlActive(false);
+      setAltActive(false);
+    }
+    field.value = '';
+    resizeDraft(field);
+    setShowPasteHint(false);
+  }
+
+  async function pasteFromClipboard() {
+    const field = draftRef.current;
+    if (!field || !isConnected || composing.current) return;
+    field.focus({ preventScroll: true });
     try {
       const text = await navigator.clipboard.readText();
-      if (text.length > 0) {
-        sendInput(text);
-      }
+      if (!text || field !== draftRef.current || field.disabled || composing.current) return;
+      field.setRangeText(text, field.selectionStart, field.selectionEnd, 'end');
+      resizeDraft(field);
+      setShowPasteHint(false);
     } catch {
-      // Ignore clipboard permission errors.
+      setShowPasteHint(true);
     }
-  }, [sendInput]);
-
-  const handleKeyPress = useCallback(
-    (seq: string) => {
-      let finalSeq = seq;
-      if (ctrlActive && seq.length === 1) {
-        const code = seq.toLowerCase().charCodeAt(0);
-        if (code >= 97 && code <= 122) {
-          finalSeq = String.fromCharCode(code - 96);
-        }
-        setCtrlActive(false);
-      }
-      if (altActive && seq.length === 1) {
-        finalSeq = '\x1b' + finalSeq;
-        setAltActive(false);
-      }
-      sendInput(finalSeq);
-    },
-    [ctrlActive, altActive, sendInput],
-  );
+  }
 
   return (
-    <div className={`pointer-events-none fixed inset-x-0 ${bottomOffset} z-20 px-2 md:hidden`}>
-      <div className="pointer-events-auto flex items-center gap-1 overflow-x-auto rounded-lg border border-border bg-card/95 px-1.5 py-1.5 shadow-lg backdrop-blur-sm [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <button
-          type="button"
-          onPointerDown={preventFocusSteal}
-          onClick={() => {
-            void pasteFromClipboard();
-          }}
-          disabled={!isConnected}
-          className={ICON_BTN}
-          title={t('terminalShortcuts.paste', { defaultValue: 'Paste' })}
-          aria-label={t('terminalShortcuts.paste', { defaultValue: 'Paste' })}
+    <div className="shrink-0 border-t border-border bg-card px-1.5 py-1 md:hidden [@media(pointer:coarse)]:block">
+      {expanded && (
+        <div
+          className="scrollbar-hide flex items-center gap-1 overflow-x-auto overscroll-x-contain pb-1"
+          aria-label={t('terminalShortcuts.title')}
+          role="group"
         >
-          <Clipboard className="h-4 w-4" />
-        </button>
-
-        {MOBILE_KEYS.map((key) => {
-          if (key.type === 'modifier') {
-            const isActive = key.modifier === 'ctrl' ? ctrlActive : altActive;
-            const toggle =
-              key.modifier === 'ctrl'
-                ? () => setCtrlActive((v) => !v)
-                : () => setAltActive((v) => !v);
+          <button
+            type="button"
+            className={KEY_BTN}
+            onMouseDown={preventFocusSteal}
+            onClick={() => sendDraft(false)}
+            disabled={!isConnected}
+          >
+            {t('terminalShortcuts.insert')}
+          </button>
+          <button
+            type="button"
+            className={KEY_BTN}
+            onMouseDown={preventFocusSteal}
+            onClick={() => {
+              draftRef.current?.blur();
+              terminalRef.current?.blur();
+              setExpanded(false);
+              setCtrlActive(false);
+              setAltActive(false);
+            }}
+            aria-label={t('terminalShortcuts.hideKeyboard')}
+          >
+            <KeyboardOff className="h-5 w-5" />
+          </button>
+          {MOBILE_KEYS.map((key) => {
+            if (key.type === 'modifier') {
+              const isCtrl = key.modifier === 'ctrl';
+              const toggle = isCtrl ? setCtrlActive : setAltActive;
+              return (
+                <button
+                  type="button"
+                  key={key.id}
+                  onMouseDown={preventFocusSteal}
+                  onClick={() => toggle((active) => !active)}
+                  disabled={!isConnected}
+                  aria-pressed={isCtrl ? ctrlActive : altActive}
+                  className={KEY_BTN}
+                >
+                  {key.label}
+                </button>
+              );
+            }
+            const Icon = key.type === 'arrow' ? ARROW_ICONS[key.icon].icon : null;
             return (
               <button
                 type="button"
                 key={key.id}
-                onPointerDown={preventFocusSteal}
-                onClick={toggle}
+                onMouseDown={preventFocusSteal}
+                onClick={() => sendKey(key.sequence)}
                 disabled={!isConnected}
-                className={isActive ? KEY_BTN_ACTIVE : KEY_BTN}
+                aria-label={key.type === 'arrow' ? t(ARROW_ICONS[key.icon].label) : undefined}
+                className={KEY_BTN}
               >
-                {key.label}
+                {Icon ? <Icon className="h-4 w-4" /> : key.type === 'key' && key.label}
               </button>
             );
-          }
-
-          if (key.type === 'arrow') {
-            const Icon = ARROW_ICONS[key.icon];
-            return (
-              <button
-                type="button"
-                key={key.id}
-                onPointerDown={preventFocusSteal}
-                onClick={() => sendInput(key.sequence)}
-                disabled={!isConnected}
-                className={ICON_BTN}
-              >
-                <Icon className="h-4 w-4" />
-              </button>
-            );
-          }
-
-          return (
-            <button
-              type="button"
-              key={key.id}
-              onPointerDown={preventFocusSteal}
-              onClick={() => handleKeyPress(key.sequence)}
-              disabled={!isConnected}
-              className={KEY_BTN}
-            >
-              {key.label}
-            </button>
-          );
-        })}
-
+          })}
+        </div>
+      )}
+      {showPasteHint && (
+        <p role="status" className="px-2 pb-1 text-xs text-muted-foreground">
+          {t('terminalShortcuts.pasteHint')}
+        </p>
+      )}
+      <div className="flex items-end gap-1">
         <button
           type="button"
-          onPointerDown={preventFocusSteal}
-          onClick={scrollToBottom}
+          onMouseDown={preventFocusSteal}
+          onClick={() => {
+            setExpanded(!expanded);
+            setCtrlActive(false);
+            setAltActive(false);
+          }}
+          className={ICON_BTN}
+          aria-expanded={expanded}
+          aria-label={t(expanded ? 'terminalShortcuts.handle.closePanel' : 'terminalShortcuts.handle.openPanel')}
+        >
+          <Keyboard className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          onMouseDown={preventFocusSteal}
+          onClick={() => void pasteFromClipboard()}
           disabled={!isConnected}
           className={ICON_BTN}
-          title={t('terminalShortcuts.scrollDown')}
+          aria-label={t('terminalShortcuts.paste')}
+        >
+          <Clipboard className="h-5 w-5" />
+        </button>
+        <textarea
+          ref={draftRef}
+          rows={1}
+          disabled={!isConnected}
+          aria-label={t('terminalShortcuts.draft')}
+          placeholder={t('terminalShortcuts.draft')}
+          autoCapitalize="none"
+          autoCorrect="off"
+          autoComplete="off"
+          spellCheck={false}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}
+          onBlur={() => { composing.current = false; }}
+          onInput={(event) => {
+            resizeDraft(event.currentTarget);
+            setShowPasteHint(false);
+          }}
+          className="shell-draft max-h-24 min-h-11 min-w-0 flex-1 resize-none overflow-y-auto rounded-xl border border-input bg-background px-3 py-2.5 text-base leading-[22px] text-foreground focus:border-primary focus:outline-none"
+        />
+        <button
+          type="button"
+          onMouseDown={preventFocusSteal}
+          onClick={() => sendDraft(true)}
+          disabled={!isConnected}
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground disabled:opacity-40"
+          aria-label={t('terminalShortcuts.send')}
+        >
+          <Send className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
+          onMouseDown={preventFocusSteal}
+          onClick={() => terminalRef.current?.scrollToBottom()}
+          className={ICON_BTN}
           aria-label={t('terminalShortcuts.scrollDown')}
         >
-          <ArrowDownToLine className="h-4 w-4" />
+          <ArrowDownToLine className="h-5 w-5" />
         </button>
       </div>
     </div>
