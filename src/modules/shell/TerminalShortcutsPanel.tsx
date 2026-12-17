@@ -10,7 +10,6 @@ type Shortcut =
   | { type: 'arrow'; id: string; sequence: string; icon: 'up' | 'down' | 'left' | 'right' };
 
 const MOBILE_KEYS: Shortcut[] = [
-  { type: 'key', id: 'ctrl-c', label: 'Ctrl+C', sequence: '\x03' },
   { type: 'key', id: 'esc', label: 'Esc', sequence: '\x1b' },
   { type: 'key', id: 'tab', label: 'Tab', sequence: '\t' },
   { type: 'key', id: 'shift-tab', label: '\u21e7Tab', sequence: '\x1b[Z' },
@@ -27,6 +26,7 @@ const MOBILE_KEYS: Shortcut[] = [
   { type: 'key', id: 'ctrl-d', label: 'Ctrl+D', sequence: '\x04' },
   { type: 'key', id: 'ctrl-z', label: 'Ctrl+Z', sequence: '\x1a' },
   ...['|', '~', '/', '-', '_'].map((key) => ({ type: 'key' as const, id: key, label: key, sequence: key })),
+  { type: 'key', id: 'ctrl-c', label: 'Ctrl+C', sequence: '\x03' },
 ];
 
 const ARROW_ICONS = {
@@ -174,7 +174,7 @@ export default function TerminalShortcutsPanel({ terminalRef, isConnected }: Ter
                 onClick={() => sendKey(key.sequence)}
                 disabled={!isConnected}
                 aria-label={key.type === 'arrow' ? t(ARROW_ICONS[key.icon].label) : undefined}
-                className={KEY_BTN}
+                className={key.id === 'ctrl-c' ? `${KEY_BTN} ml-3 border-destructive/40 text-destructive` : KEY_BTN}
               >
                 {Icon ? <Icon className="h-4 w-4" /> : key.type === 'key' && key.label}
               </button>

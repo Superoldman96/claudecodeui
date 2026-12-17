@@ -82,3 +82,12 @@ test('blocked clipboard reads leave native paste available and do not change the
   expect(fireEvent.paste(field)).toBe(true);
   expect(terminal.input).not.toHaveBeenCalled();
 });
+
+test('interrupt is separated at the end of the optional keys and sends a single Ctrl+C', () => {
+  const { terminal } = renderPanel();
+  fireEvent.click(screen.getByRole('button', { name: 'terminalShortcuts.handle.openPanel' }));
+  const interrupt = screen.getByRole('button', { name: 'Ctrl+C' });
+  expect(screen.getByRole('group').lastElementChild).toBe(interrupt);
+  fireEvent.click(interrupt);
+  expect(terminal.input).toHaveBeenCalledExactlyOnceWith('\x03');
+});
